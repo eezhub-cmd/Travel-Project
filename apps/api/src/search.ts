@@ -3,14 +3,28 @@
  * skip slow/failing/rate-limited providers, merge + de-dupe, cache, and log.
  */
 import {
+  applyOwnRules, OwnBookingSchema, OwnFaresAdapter, OwnFaresSchema, type OwnBooking, type OwnFare,
   mergeOffers, maskHeaders, maskText, maskUrl, safeFetch, sha256Hex, HttpError,
   type AdapterContext, type ExchangeLog, type NormalizedOffer, type ProviderAdapter, type ProviderStatus, type SearchQuery, type SearchResponse,
 } from '@gracelink/core';
 import type { AppContext } from './platform';
-import { adapterLimits, buildAdapter, getSettings, listConnectors, loadSecrets, now, type ConnectorRow, type Settings } from './repo';
+import { adapterLimits, buildAdapter, getContent, getSettings, listConnectors, loadSecrets, now, type ConnectorRow, type Settings } from './repo';
 import { shortId } from './security';
 
 const SEARCH_RESULT_TTL_MS = 6 * 3600_000;
+
+export interface OwnSetup { cfg: OwnBooking; fares: OwnFare[]; version: number }
+
+/** GraceLink's own fares and WhatsApp rules (Admin → GraceLink fares). Invalid stored data = off. */
+export async function loadOwnBooking(app: AppContext): Promise<OwnSetup> {
+  const [cfgRaw, faresRaw, ver] = await Promise.all([
+    getContent(app.db, 'own_booking'), getContent(app.db, 'own_fares'),
+    app.db.first<{ v: number | null }>("SELECT MAX(updated_at) AS v FROM content WHERE key IN ('own_booking','own_fares')"),
+  ]);
+  const cfg = OwnBookingSchema.safeParse(cfgRaw);
+  const fares = OwnFaresSchema.safeParse(faresRaw);
+  return { cfg: cfg.success ? cfg.data : OwnBookingSchema.parse({}), fares: fares.success ? fares.data : [], version: ver?.v ?? 0 };
+}
 
 export function allowPrivate(app: AppContext): boolean {
   return app.isDev && app.env.DEV_ALLOW_PRIVATE_NETWORK === 'true';
@@ -124,7 +138,14 @@ export async function enabledAdapters(app: AppContext, category: string): Promis
   return out;
 }
 
-async function searchOnce(app: AppContext, q: SearchQuery, settings: Settings, searchId: string): Promise<{ offers: NormalizedOffer[]; all: NormalizedOffer[]; providers: ProviderStatus[] }> {
+/** GraceLink's own fares: local data, no network, no cache (edits show at once). */
+async function runOwnFares(adapter: OwnFaresAdapter, q: SearchQuery): Promise<ProviderRun> {
+  const started = Date.now();
+  const n = adapter.normalize(await adapter.search(), q);
+  return { status: { provider_id: adapter.id, provider_name: adapter.name, status: 'ok', ms: Date.now() - started, count: n.offers.length }, offers: n.offers, exchanges: [] };
+}
+
+async function searchOnce(app: AppContext, q: SearchQuery, settings: Settings, searchId: string, own: OwnSetup): Promise<{ offers: NormalizedOffer[]; all: NormalizedOffer[]; providers: ProviderStatus[] }> {
   const adapters = await enabledAdapters(app, q.category);
   const providers: ProviderStatus[] = [];
   const runs: Promise<ProviderRun>[] = [];
@@ -132,11 +153,13 @@ async function searchOnce(app: AppContext, q: SearchQuery, settings: Settings, s
     if (!adapter.supports(q)) { providers.push({ provider_id: adapter.id, provider_name: adapter.name, status: 'skipped', ms: 0, count: 0, error: 'Does not serve this search/market' }); continue; }
     runs.push(runProvider(app, row, adapter, q, settings));
   }
-  const settled = await Promise.all(runs);
+  const ownAdapter = own.cfg.enabled && q.category === 'flights' && own.fares.some((f) => f.active) ? new OwnFaresAdapter(own.fares) : null;
+  if (ownAdapter) runs.push(runOwnFares(ownAdapter, q));
+  const settled = (await Promise.all(runs)).map((r) => ({ ...r, offers: applyOwnRules(r.offers, q, own.cfg) }));
   const logs = settled.flatMap((r) => r.exchanges.map((ex) => ({ ...ex, connector_id: r.status.provider_id })));
   if (logs.length) app.defer(writeProviderLogs(app, searchId, logs, settings.logResponseBodies));
   providers.push(...settled.map((r) => r.status));
-  const priority = Object.fromEntries(adapters.map(({ adapter }) => [adapter.id, adapter.priority]));
+  const priority = Object.fromEntries([...adapters.map(({ adapter }) => [adapter.id, adapter.priority]), ...(ownAdapter ? [[ownAdapter.id, ownAdapter.priority]] : [])]);
   const all = settled.flatMap((r) => r.offers);
   const offers = mergeOffers(settled.map((r) => r.offers), { displayCurrency: q.currency, rates: settings.rates, priority, ordering: settings.providerOrdering }).slice(0, settings.maxResults);
   return { offers, all, providers };
@@ -150,9 +173,10 @@ export async function writeProviderLogs(app: AppContext, searchId: string | null
 }
 
 export async function runSearch(app: AppContext, q: SearchQuery): Promise<SearchResponse> {
-  const settings = await getSettings(app.db);
+  const [settings, own] = await Promise.all([getSettings(app.db), loadOwnBooking(app)]);
   const started = Date.now();
-  const cacheKey = `s:${await sha256Hex(queryKey(q))}`;
+  // own fares/rules version is part of the key, so admin edits show without waiting for the cache
+  const cacheKey = `s:${await sha256Hex(queryKey(q) + '|own:' + own.version)}`;
   const hit = settings.searchCacheSeconds > 0 ? await app.cache.get(cacheKey) : null;
   let resp: SearchResponse | undefined;
   let all: NormalizedOffer[] = [];
@@ -166,7 +190,7 @@ export async function runSearch(app: AppContext, q: SearchQuery): Promise<Search
     if (q.tripType === 'multi' && q.legs?.length) {
       const legs = await Promise.all(q.legs.map(async (leg) => {
         const lq: SearchQuery = { ...q, tripType: 'oneway', origin: leg.origin, destination: leg.destination, departDate: leg.date, returnDate: undefined, legs: undefined };
-        return { leg, r: await searchOnce(app, lq, settings, searchId) };
+        return { leg, r: await searchOnce(app, lq, settings, searchId, own) };
       }));
       const providers = new Map<string, ProviderStatus>();
       for (const l of legs) for (const p of l.r.providers) {
@@ -176,7 +200,7 @@ export async function runSearch(app: AppContext, q: SearchQuery): Promise<Search
       all = legs.flatMap((l) => l.r.all);
       resp = { search_id: searchId, query: q, offers: legs.flatMap((l) => l.r.offers), legs: legs.map((l) => ({ leg: l.leg, offers: l.r.offers })), providers: [...providers.values()], currency: q.currency, cached: false };
     } else {
-      const r = await searchOnce(app, q, settings, searchId);
+      const r = await searchOnce(app, q, settings, searchId, own);
       all = r.all;
       resp = { search_id: searchId, query: q, offers: r.offers, providers: r.providers, currency: q.currency, cached: false };
     }

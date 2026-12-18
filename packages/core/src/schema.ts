@@ -63,6 +63,9 @@ export interface NormalizedOffer {
   reviews?: number;
   deeplink?: string; // raw provider link/path; the affiliate URL is built only at click time
   provider_offer_id?: string;
+  /** set when GraceLink's own team can issue this booking (requested over WhatsApp, no partner redirect) */
+  own_booking?: { kind: 'own_fare' | 'rule'; note?: string };
+  baggage?: string;
   /** other providers selling the same item (after de-duplication) */
   alternatives?: { provider_id: string; provider_name: string; price: number; currency: string; offer_id: string }[];
 

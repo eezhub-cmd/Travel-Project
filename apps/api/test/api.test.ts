@@ -257,3 +257,93 @@ describe('stage 4: CMS + settings', () => {
     expect(r.json.settings).toMatchObject({ defaultCurrency: 'GBP', searchCacheSeconds: 300 });
   });
 });
+
+describe('GraceLink own bookings via WhatsApp', () => {
+  const search = (extra: Record<string, unknown> = {}) => call('POST', '/api/search', { category: 'flights', tripType: 'round', origin: 'RUH', destination: 'LON', departDate: future(60), returnDate: future(67), adults: 2, currency: 'SAR', ...extra }, { auth: false });
+  const fare = { id: 'ruh-lhr-sv', airline: 'SV', airline_name: 'Saudia', flight_number: '119', origin: 'RUH', destination: 'LHR', trip: 'round', from: future(1), to: future(90), depart_time: '02:10', arrive_time: '06:40', return_depart_time: '22:00', price_adult: 2100, currency: 'SAR', baggage: '2 × 23 kg' };
+
+  it('validates and saves fares and rules, and keeps them out of the public content', async () => {
+    expect((await call('PUT', '/api/admin/content/own_fares', { value: [{ ...fare, airline: 'Saudia' }] })).status).toBe(400);
+    expect((await call('PUT', '/api/admin/content/own_booking', { value: { enabled: true, whatsapp: 'call me' } })).status).toBe(400);
+    expect((await call('PUT', '/api/admin/content/own_fares', { value: [fare] })).status).toBe(200);
+    // switched off: nothing shows yet
+    expect((await search()).json.offers.some((o: any) => o.own_booking)).toBe(false);
+    const r = await call('PUT', '/api/admin/content/own_booking', { value: { enabled: true, whatsapp: '+966 55 043 0050', rules: [{ id: 'sv', airlines: ['SV'], origins: ['RUH'], destinations: [] }] } });
+    expect(r.status).toBe(200);
+    const pub = await call('GET', '/api/content', undefined, { auth: false });
+    expect(pub.json.own_booking).toBeUndefined();
+    expect(pub.json.own_fares).toBeUndefined();
+    expect(pub.text).not.toContain('550430050');
+  });
+
+  it('shows own fares and flags partner flights matched by a rule', async () => {
+    const r = await search();
+    expect(r.status).toBe(200);
+    const own = r.json.offers.find((o: any) => o.provider_id === 'gracelink');
+    expect(own).toMatchObject({ price: 4200, flight_number: 'SV119', baggage: '2 × 23 kg', own_booking: { kind: 'own_fare' } });
+    const sv = r.json.offers.find((o: any) => o.provider_id === 'tp_main' && o.airline === 'SV');
+    const tk = r.json.offers.find((o: any) => o.airline === 'TK');
+    expect(sv.own_booking).toEqual({ kind: 'rule' });
+    expect(tk.own_booking).toBeUndefined();
+    expect(r.json.providers.find((p: any) => p.provider_id === 'gracelink')).toMatchObject({ status: 'ok', count: 1 });
+  });
+
+  it('hands the choice to WhatsApp with a reference, logs the request, and keeps partner links working', async () => {
+    const r = await search();
+    const sid = r.json.search_id;
+    const own = r.json.offers.find((o: any) => o.provider_id === 'gracelink');
+    const sv = r.json.offers.find((o: any) => o.provider_id === 'tp_main' && o.airline === 'SV');
+    const tk = r.json.offers.find((o: any) => o.airline === 'TK');
+
+    const g = await call('GET', `/api/go/${sid}/${own.id}`, undefined, { auth: false });
+    expect(g.status).toBe(302);
+    const loc = new URL(g.headers.get('location')!);
+    expect(loc.origin + loc.pathname).toBe('https://wa.me/966550430050');
+    const text = loc.searchParams.get('text')!;
+    expect(text).toContain('RUH → LHR · Saudia SV119');
+    expect(text).toContain('Travellers: 2 adult(s)');
+    const ref = text.match(/Reference: (GL[A-Z0-9]+)/)![1];
+    const row = await db.first<any>('SELECT * FROM clicks WHERE sub_id=?', ref.toLowerCase());
+    expect(row).toMatchObject({ channel: 'whatsapp', connector_id: 'gracelink', target_host: 'wa.me', lead_status: 'new', status: 'redirected' });
+    expect(JSON.parse(row.details)).toMatchObject({ kind: 'own_fare', fare_id: 'ruh-lhr-sv', adults: 2, origin: 'RUH', destination: 'LHR' });
+
+    // rule-matched partner flight: partner button by default, WhatsApp only when chosen
+    expect(new URL((await call('GET', `/api/go/${sid}/${sv.id}`, undefined, { auth: false })).headers.get('location')!).hostname).toBe('www.aviasales.com');
+    const w = await call('GET', `/api/go/${sid}/${sv.id}?via=whatsapp`, undefined, { auth: false });
+    expect(new URL(w.headers.get('location')!).hostname).toBe('wa.me');
+    expect(new URL(w.headers.get('location')!).searchParams.get('text')).toContain('Seen on: Aviasales');
+    // a flight no rule matches cannot be sent to WhatsApp
+    expect(new URL((await call('GET', `/api/go/${sid}/${tk.id}?via=whatsapp`, undefined, { auth: false })).headers.get('location')!).hostname).toBe('www.aviasales.com');
+
+    const a = await call('GET', '/api/admin/analytics');
+    expect(a.json.totals.whatsappRequests).toBe(2);
+    expect(a.json.connectors.find((c: any) => c.id === 'gracelink')).toMatchObject({ name: 'GraceLink Travel (own fares)', deleted: false, whatsapp: 1, clicks: 0 });
+    expect(a.json.connectors.find((c: any) => c.id === 'tp_main').whatsapp).toBe(1);
+  });
+
+  it('lets the team track each request', async () => {
+    const list = await call('GET', '/api/admin/clicks?channel=whatsapp');
+    expect(list.json.clicks).toHaveLength(2);
+    const c = list.json.clicks[0];
+    expect(c.reference).toBe(c.sub_id.toUpperCase());
+    expect(c.details.origin).toBe('RUH');
+    expect((await call('PUT', `/api/admin/clicks/${c.id}/lead`, { status: 'booked' })).status).toBe(400);
+    expect((await call('PUT', `/api/admin/clicks/${c.id}/lead`, { status: 'issued', note: 'PNR ABC123' })).status).toBe(200);
+    const partnerClick = await db.first<{ id: string }>("SELECT id FROM clicks WHERE channel='partner' LIMIT 1");
+    expect((await call('PUT', `/api/admin/clicks/${partnerClick!.id}/lead`, { status: 'issued' })).status).toBe(404);
+    const issued = await call('GET', '/api/admin/clicks?channel=whatsapp&lead=issued');
+    expect(issued.json.clicks).toHaveLength(1);
+    expect(issued.json.clicks[0]).toMatchObject({ lead_status: 'issued', lead_note: 'PNR ABC123' });
+    expect((await call('GET', '/api/admin/analytics')).json.totals.whatsappIssued).toBe(1);
+    expect((await call('GET', '/api/admin/audit')).json.audit.some((x: any) => x.action === 'lead.updated' && x.target_id === c.id)).toBe(true);
+  });
+
+  it('stops WhatsApp hand-offs when switched off', async () => {
+    const r = await search();
+    const own = r.json.offers.find((o: any) => o.provider_id === 'gracelink');
+    await call('PUT', '/api/admin/content/own_booking', { value: { enabled: false, whatsapp: '+966 55 043 0050', rules: [] } });
+    const g = await call('GET', `/api/go/${r.json.search_id}/${own.id}`, undefined, { auth: false });
+    expect(g.headers.get('location')).toMatch(/redirect-error/);
+    expect((await search()).json.offers.some((o: any) => o.own_booking)).toBe(false);
+  });
+});

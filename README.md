@@ -137,6 +137,28 @@ Add your custom domain to the Pages project, open `https://<domain>/admin/`, ent
 2. **Settings**: check currencies and replace the placeholder exchange rates (only SAR/USD is a real peg).
 3. **Content**: review contacts, deals, popular routes, destinations, add Travelpayouts widget script URLs if you want widgets, then **Rebuild site**.
 4. **Users & audit**: add managers (manage connectors, content, settings) and viewers (read-only).
+5. **GraceLink fares** (optional): flights your own team issues, booked over WhatsApp. See the next section.
+
+Updating an existing deployment: run `npm run db:migrate:remote` in `apps/api` before `npm run deploy`, so new migrations (such as `0002_own_booking.sql`) are applied.
+
+## GraceLink fares: flights issued by your team, booked over WhatsApp
+
+Some flights can be sold by the GraceLink team instead of a partner. The traveller picks the flight on the site, presses **Book with GraceLink on WhatsApp**, and WhatsApp opens with the flight details and a reference code already written. They press send, and your team takes it from there (confirming the fare, payment and ticketing happen outside the site).
+
+Set it up in **Admin → GraceLink fares** (managers and super admins):
+
+1. Switch it **on** and enter the WhatsApp number that receives requests (international format, for example `+966 55 043 0050`). Leave it empty to use the WhatsApp number from **Content → Contact details**. Save.
+2. **Own fares**: add the fares you sell. Each fare has an airline, route (airport or city code: `LON` matches `LHR`, `LGW` and so on), round trip or one way, cabin, a window of departure dates, outbound and return flight numbers and times, price per adult (child price optional, infant price optional), currency, baggage and a short note in English and Arabic. On a matching search the fare shows as an offer from **GraceLink Travel** with an **Issued by GraceLink** badge. The total is worked out from the per-traveller prices.
+3. **Rules**: mark partner results your team can also ticket, by airline, origin and destination (an empty list means any). Matching partner offers keep **Book on [partner]** (you still earn the affiliate commission) and get a second button, **Or book with our team on WhatsApp**.
+4. **WhatsApp requests**: every press of a WhatsApp button is logged with its reference code, the flight, travellers and the price the traveller saw. Find the reference from the WhatsApp chat, then set the status (new, contacted, ticket issued, cancelled) and a note such as the PNR. The dashboard shows the number of requests and how many were issued.
+
+Changes apply to searches straight away, with no rebuild. Nothing about this setup (the WhatsApp number, fares or rules) is published in the public content API; the number only appears in the redirect a traveller asks for.
+
+Things to know:
+
+- A request is logged when the traveller presses the button, before they press send in WhatsApp, so some requests will have no matching chat.
+- The site shows the fare as entered; it does not check seat availability. Keep the date windows and prices current, and confirm with the traveller before issuing.
+- The link uses `https://wa.me/<number>?text=…`, which works with the WhatsApp app or WhatsApp Web and needs no WhatsApp Business API account.
 
 ## Adding a new API from the admin panel (no code, no redeploy)
 

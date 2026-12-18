@@ -1,5 +1,7 @@
 /** Default CMS content (used until an admin saves their own, and as the build-time fallback for the site). */
-export const CONTENT_KEYS = ['banners', 'deals', 'popular_routes', 'landing_pages', 'destinations', 'contacts', 'translations', 'widgets', 'seo'] as const;
+export const CONTENT_KEYS = ['banners', 'deals', 'popular_routes', 'landing_pages', 'destinations', 'contacts', 'translations', 'widgets', 'seo', 'own_booking', 'own_fares'] as const;
+/** admin-only content: never served by the public /api/content endpoint or baked into the site */
+export const PRIVATE_CONTENT_KEYS = ['own_booking', 'own_fares'] as const;
 export type ContentKey = (typeof CONTENT_KEYS)[number];
 
 export type Localized = { en: string; ar: string };
@@ -39,5 +41,8 @@ export const DEFAULT_CONTENT: Record<ContentKey, any> = {
   /** Travelpayouts (or other) widget scripts generated in the partner dashboard; only allow-listed hosts render */
   widgets: [],
   seo: { siteName: 'GraceLink Travel', defaultTitle: { en: 'GraceLink Travel — compare flights, hotels & more', ar: 'جريس لينك للسفر — قارن الرحلات والفنادق والمزيد' }, defaultDescription: { en: 'Compare flight and hotel prices from many travel partners and book directly with them. Powered by GraceLink Travel.', ar: 'قارن أسعار الرحلات والفنادق من شركاء سفر متعددين واحجز مباشرة معهم.' } },
+  // GraceLink's own bookings (WhatsApp hand-off), off until switched on in Admin → GraceLink fares
+  own_booking: { enabled: false, whatsapp: '', rules: [] },
+  own_fares: [],
 };
 

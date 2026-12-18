@@ -1,10 +1,10 @@
 /** Public API: search, autocomplete, calendar, content, click redirect, postbacks. */
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { CATEGORIES, TravelpayoutsAdapter, type SearchQuery } from '@gracelink/core';
+import { CATEGORIES, PRIVATE_CONTENT_KEYS, TravelpayoutsAdapter, leadDetails, leadReference, whatsappMessage, whatsappUrl, type SearchQuery } from '@gracelink/core';
 import type { AppContext } from './platform';
-import { buildAdapter, getAllContent, getConnector, getSettings, listConnectors, loadSecrets, now, postbackConfig } from './repo';
-import { loadStoredOffer, makeContext, rateLimitAllow, runSearch, writeProviderLogs } from './search';
+import { buildAdapter, getAllContent, getContent, getConnector, getSettings, listConnectors, loadSecrets, now, postbackConfig } from './repo';
+import { loadOwnBooking, loadStoredOffer, makeContext, rateLimitAllow, runSearch, writeProviderLogs } from './search';
 import { hashIp, shortId, timingSafeEqual } from './security';
 import { FALLBACK_PLACES } from '@gracelink/core/places';
 
@@ -202,7 +202,8 @@ publicRoutes.get('/route/:origin/:destination', async (c) => {
 /** Public CMS content (banners, deals, routes, contacts, translations, widgets, seo). */
 publicRoutes.get('/content', async (c) => {
   const app = c.get('app');
-  const all = await getAllContent(app.db);
+  const all: Record<string, unknown> = await getAllContent(app.db);
+  for (const k of PRIVATE_CONTENT_KEYS) delete all[k];
   c.header('cache-control', 'public, max-age=120');
   return c.json(all);
 });
@@ -226,6 +227,28 @@ publicRoutes.get('/go/:searchId/:offerId', async (c) => {
   if (!/^[a-z0-9]{4,40}$/i.test(searchId) || !/^[a-z0-9]{4,60}$/i.test(offerId)) return fail('unknown', 'Invalid link');
   const stored = await loadStoredOffer(app, searchId, offerId);
   if (!stored) return fail('unknown', 'This price has expired, please search again');
+  // GraceLink's own bookings: hand the choice to the team on WhatsApp (own fares always; partner
+  // flights matched by a rule only when the traveller picked the WhatsApp option)
+  const own = stored.offer.own_booking;
+  if (own && (own.kind === 'own_fare' || c.req.query('via') === 'whatsapp')) {
+    const setup = await loadOwnBooking(app);
+    if (!setup.cfg.enabled) return fail(stored.offer.provider_id, 'Booking with the GraceLink team is not available right now');
+    const contacts = (await getContent(app.db, 'contacts')) as { whatsapp?: string };
+    const clickId = shortId('c');
+    const subId = shortId('gl');
+    let url: string;
+    try { url = whatsappUrl(setup.cfg.whatsapp || contacts.whatsapp || '', whatsappMessage(stored.offer, stored.query, leadReference(subId))); }
+    catch (e) { return fail(stored.offer.provider_id, (e as Error).message); }
+    const o = stored.offer;
+    const q = stored.query;
+    await app.db.run('INSERT INTO clicks(id,sub_id,search_id,connector_id,offer_id,category,route,price,currency,display_price,display_currency,target_host,status,ip_hash,user_agent,country,locale,created_at,channel,details,lead_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      clickId, subId, searchId, o.provider_id, offerId, o.category, q.category === 'flights' ? `${q.origin}-${q.destination}` : (q.destination || q.location || null), o.price, o.currency, o.display_price ?? null, o.display_currency ?? null,
+      'wa.me', 'redirected', await hashIp(clientIp(c), app.env.IP_HASH_SALT), (c.req.header('user-agent') || '').slice(0, 200), (c.req.header('cf-ipcountry') || '').slice(0, 2) || null, q.locale, now(),
+      'whatsapp', JSON.stringify(leadDetails(o, q)), 'new');
+    c.header('cache-control', 'no-store');
+    c.header('referrer-policy', 'no-referrer');
+    return c.redirect(url, 302);
+  }
   const row = await getConnector(app.db, stored.offer.provider_id);
   if (!row || !row.enabled) return fail(stored.offer.provider_id, 'Partner is no longer available');
   const adapter = buildAdapter(row);

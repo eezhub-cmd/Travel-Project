@@ -83,11 +83,12 @@ export default function Dashboard() {
         <>
           <div class="kpis">
             <div class="kpi"><span>Searches</span><strong>{tot.searches.toLocaleString('en-GB')}</strong></div>
-            <div class="kpi"><span>Clicks out</span><strong>{tot.clicks.toLocaleString('en-GB')}</strong></div>
+            <div class="kpi"><span>Partner clicks out</span><strong>{tot.clicks.toLocaleString('en-GB')}</strong></div>
             <div class="kpi"><span>Click-through rate</span><strong>{pct(tot.ctr)}</strong></div>
             <div class="kpi"><span>Conversions</span><strong>{tot.conversions.toLocaleString('en-GB')}</strong></div>
             <div class="kpi"><span>Commission (reported)</span><strong>{money(tot.commission)}</strong><small>{money(tot.confirmedCommission)} confirmed</small></div>
             <div class="kpi"><span>Failed redirects</span><strong>{tot.failedRedirects}</strong></div>
+            <div class="kpi"><span>WhatsApp booking requests</span><strong>{(tot.whatsappRequests ?? 0).toLocaleString('en-GB')}</strong><small><a href="#/own">{tot.whatsappIssued ?? 0} marked issued</a></small></div>
           </div>
           <p class="muted small">{data.note}</p>
           <div class="charts">
@@ -103,11 +104,11 @@ export default function Dashboard() {
           <section class="card">
             <h2>By connector</h2>
             <table class="t">
-              <thead><tr><th>Connector</th><th class="n">Clicks</th><th class="n">Conversions</th><th class="n">Conv. rate</th><th class="n">Commission</th><th class="n">API calls</th><th class="n">Errors</th><th class="n">Avg ms</th><th class="n">Slow (&gt;3s)</th></tr></thead>
+              <thead><tr><th>Connector</th><th class="n">Clicks</th><th class="n">WhatsApp</th><th class="n">Conversions</th><th class="n">Conv. rate</th><th class="n">Commission</th><th class="n">API calls</th><th class="n">Errors</th><th class="n">Avg ms</th><th class="n">Slow (&gt;3s)</th></tr></thead>
               <tbody>
-                {data.connectors.length === 0 && <tr><td colSpan={9} class="muted">No activity in this range.</td></tr>}
+                {data.connectors.length === 0 && <tr><td colSpan={10} class="muted">No activity in this range.</td></tr>}
                 {data.connectors.map((c: any) => (
-                  <tr><td>{c.deleted ? <span class="muted">{c.name}</span> : <a href={`#/connectors/${c.id}`}>{c.name}</a>}</td><td class="n">{c.clicks}</td><td class="n">{c.conversions}</td><td class="n">{pct(c.conversionRate)}</td><td class="n">{money(c.commission)}</td><td class="n">{c.calls}</td><td class="n">{c.errors}</td><td class="n">{c.avgMs ?? '—'}</td><td class="n">{c.slow}</td></tr>
+                  <tr><td>{c.deleted ? <span class="muted">{c.name}</span> : <a href={c.id === 'gracelink' ? '#/own' : `#/connectors/${c.id}`}>{c.name}</a>}</td><td class="n">{c.clicks}</td><td class="n">{c.whatsapp ?? 0}</td><td class="n">{c.conversions}</td><td class="n">{pct(c.conversionRate)}</td><td class="n">{money(c.commission)}</td><td class="n">{c.calls}</td><td class="n">{c.errors}</td><td class="n">{c.avgMs ?? '—'}</td><td class="n">{c.slow}</td></tr>
                 ))}
               </tbody>
             </table>

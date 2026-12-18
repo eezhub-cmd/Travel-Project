@@ -3,8 +3,8 @@ import { useEffect, useState } from 'preact/hooks';
 import { can, get, post, put, type User } from './api';
 import { Area, ErrorBox, Field, Num, Select, Text, Toggle, useAsync } from './ui';
 
-type FType = 'text' | 'iata' | 'loc' | 'locarea' | 'num' | 'bool' | 'list' | 'select' | 'url' | 'items';
-interface FDef { k: string; label: string; t: FType; options?: string[]; hint?: string; sub?: FDef[]; blank?: any }
+export type FType = 'text' | 'iata' | 'loc' | 'locarea' | 'num' | 'bool' | 'list' | 'codes' | 'select' | 'url' | 'items' | 'date' | 'time';
+export interface FDef { k: string; label: string; t: FType; options?: string[]; hint?: string; sub?: FDef[]; blank?: any }
 
 const loc = { en: '', ar: '' };
 const SCHEMAS: Record<string, { title: string; help: string; list: boolean; fields: FDef[]; blank?: () => any }> = {
@@ -33,7 +33,16 @@ const SCHEMAS: Record<string, { title: string; help: string; list: boolean; fiel
     fields: [{ k: 'siteName', label: 'Site name', t: 'text' }, { k: 'defaultTitle', label: 'Default title', t: 'loc' }, { k: 'defaultDescription', label: 'Default description', t: 'locarea' }] },
 };
 
-function FieldInput({ f, value, onChange }: { f: FDef; value: any; onChange: (v: any) => void }) {
+/** Comma-separated list; keeps the typed text so commas and spaces can be entered. */
+function ListInput({ value, onChange, upper }: { value: string[] | undefined; onChange: (v: string[]) => void; upper?: boolean }) {
+  const joined = (value || []).join(', ');
+  const [raw, setRaw] = useState(joined);
+  const parse = (x: string) => x.split(',').map((s) => (upper ? s.trim().toUpperCase() : s.trim())).filter(Boolean);
+  useEffect(() => { if (parse(raw).join(', ') !== joined) setRaw(joined); }, [joined]);
+  return <Text value={raw} mono={upper} onInput={(x) => { const v = upper ? x.toUpperCase() : x; setRaw(v); onChange(parse(v)); }} />;
+}
+
+export function FieldInput({ f, value, onChange }: { f: FDef; value: any; onChange: (v: any) => void }) {
   switch (f.t) {
     case 'loc':
     case 'locarea': {
@@ -49,14 +58,17 @@ function FieldInput({ f, value, onChange }: { f: FDef; value: any; onChange: (v:
     case 'iata': return <Text value={value} onInput={(x) => onChange(x.toUpperCase().slice(0, 3))} mono />;
     case 'num': return <input type="number" value={value ?? ''} onInput={(e) => { const s = (e.target as HTMLInputElement).value; onChange(s === '' ? null : Number(s)); }} />;
     case 'bool': return <Toggle checked={!!value} onChange={onChange} />;
-    case 'list': return <Text value={(value || []).join(', ')} onInput={(x) => onChange(x.split(',').map((s) => s.trim()).filter(Boolean))} />;
+    case 'list': return <ListInput value={value} onChange={onChange} />;
+    case 'codes': return <ListInput value={value} onChange={onChange} upper />;
+    case 'date': return <input type="date" value={value || ''} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
+    case 'time': return <input type="time" value={value || ''} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
     case 'select': return <Select value={value} options={f.options!} onChange={onChange} />;
     case 'url': return <Text value={value} onInput={onChange} mono />;
     default: return <Text value={value} onInput={onChange} />;
   }
 }
 
-function ObjEditor({ fields, value, onChange }: { fields: FDef[]; value: any; onChange: (v: any) => void }) {
+export function ObjEditor({ fields, value, onChange }: { fields: FDef[]; value: any; onChange: (v: any) => void }) {
   return (
     <div class="grid g2">
       {fields.map((f) => f.t === 'items' ? (
@@ -71,7 +83,7 @@ function ObjEditor({ fields, value, onChange }: { fields: FDef[]; value: any; on
   );
 }
 
-function ListEditor({ fields, value, onChange, blank }: { fields: FDef[]; value: any[]; onChange: (v: any[]) => void; blank: () => any }) {
+export function ListEditor({ fields, value, onChange, blank, label }: { fields: FDef[]; value: any[]; onChange: (v: any[]) => void; blank: () => any; label?: (it: any) => string }) {
   const move = (i: number, d: number) => { const n = value.slice(); const [x] = n.splice(i, 1); n.splice(i + d, 0, x); onChange(n); };
   const compact = fields.length <= 2;
   return (
@@ -88,7 +100,7 @@ function ListEditor({ fields, value, onChange, blank }: { fields: FDef[]; value:
       ) : value.map((it, i) => (
         <details class="sub-card" open={value.length <= 2}>
           <summary class="row between">
-            <span>{it.title?.en || it.name?.en || it.id || it.code || `${it.origin || ''}–${it.destination || ''}` || `#${i + 1}`} {it.active === false && <span class="muted">(inactive)</span>}</span>
+            <span>{label?.(it) || it.title?.en || it.name?.en || it.id || it.code || `${it.origin || ''}–${it.destination || ''}` || `#${i + 1}`} {it.active === false && <span class="muted">(inactive)</span>}</span>
             <span class="row">
               <button class="b ghost sm" disabled={i === 0} onClick={(e) => { e.preventDefault(); move(i, -1); }} aria-label="Move up">↑</button>
               <button class="b ghost sm" disabled={i === value.length - 1} onClick={(e) => { e.preventDefault(); move(i, 1); }} aria-label="Move down">↓</button>

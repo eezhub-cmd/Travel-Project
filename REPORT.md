@@ -25,11 +25,12 @@ Every connector, built-in or admin-created, returns offers in this shape (`packa
 | Set by the engine | `id`, `category`, `provider_id`, `provider_name`, `display_price` / `display_currency` (converted to the traveller's currency), `alternatives` (other partners selling the same item) |
 | Flights | `airline`, `airline_name`, `flight_number`, `origin`, `destination`, `depart_at`, `arrive_at`, `duration` (min), `stops`, `return_depart_at`, `return_arrive_at`, `return_duration`, `return_stops`, `cabin` |
 | Hotels | `hotel_name`, `stars` (0–5), `address`, `city`, `lat`, `lng`, `check_in`, `check_out`, `price_per_night` |
+| Own bookings | `own_booking` (`own_fare` for fares the GraceLink team enters, `rule` for partner flights the team can also ticket, plus an optional note), `baggage` |
 | Cars, tours, insurance, eSIM, transfers, other | `location`, `duration_text`, plus `address`/`city`/`lat`/`lng`/`duration` where relevant |
 
 A search request is normalized too (`SearchQuery`: category, trip type, origin, destination, dates, legs for multi-city, travellers, rooms, cabin, location, currency, locale, country). A response carries the offers, the per-partner status (ok, error, timeout, skipped, rate-limited, cached, with timings) and, for multi-city, offers grouped by leg.
 
-Shared adapter interface (`packages/core/src/adapter.ts`), used by the generic connector and Travelpayouts alike: `search(query)`, `normalize(raw)`, `buildDeepLink(offer, click)`, `healthCheck()`, plus `allowedRedirectHosts()`.
+Shared adapter interface (`packages/core/src/adapter.ts`), used by the generic connector, Travelpayouts and GraceLink's own fares alike: `search(query)`, `normalize(raw)`, `buildDeepLink(offer, click)`, `healthCheck()`, plus `allowedRedirectHosts()`.
 
 Duplicates are merged on airline + flight number + departure minute + route (+ return) for flights, and on name + location + dates for hotels; the cheapest wins and the others are kept as alternatives. Sorting: cheapest, fastest, and best (a weighted mix of price, duration and stops for flights, or price and rating for hotels).
 
@@ -66,6 +67,7 @@ What was tested: autocomplete against the live service; the cached-price adapter
 | Widget script URLs | Admin → Content → Widgets | Copy from the Travelpayouts widget builder |
 | Airline logos from `pics.avs.io` | results page | Commonly used Aviasales logo CDN; not formally documented |
 | `example-hotels.com` connector | `examples/connectors/` | Illustrative only; not a real partner |
+| WhatsApp number for GraceLink fares | Admin → GraceLink fares | Defaults to the contact WhatsApp number; set the number your booking team uses |
 | Contact emails and office addresses | Admin → Content → Contacts | Empty; phone numbers are filled in |
 | Destination images and copy | Admin → Content | Short default texts; add your own images |
 | Commission reporting | Dashboard | Summed as reported by partners; mixed currencies are not converted |
@@ -75,6 +77,7 @@ What was tested: autocomplete against the live service; the cached-price adapter
 - `npm audit`: zod 3 has a high-severity advisory (memory exhaustion when validating oversized constrained collections). It is mitigated by request body limits (64 KB public, 1 MB admin). The fix (zod 4) changes default-value behaviour, so upgrade with tests. Astro/Vite advisories are moderate and build-time only.
 - Cached Travelpayouts prices have no arrival times (time zones differ), so arrival is not shown for them.
 - Multi-city with cached data searches each leg separately and shows legs as tabs; partners that support true multi-city can be connected as generic connectors.
+- GraceLink fares (booked over WhatsApp) are shown as entered by the team, with no availability check, and a request is logged when the traveller presses the button, whether or not they then send the WhatsApp message. Own fares are kept separate from partner offers when results are merged, so the traveller always sees both.
 - The public site is pre-rendered: CMS changes go live after **Rebuild site** (Pages deploy hook, Git integration). Prices refresh in the browser.
 
 ## 6. Recommended next referral partners

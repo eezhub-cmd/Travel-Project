@@ -77,10 +77,17 @@ function sideHtml(o: NormalizedOffer) {
   const price = o.display_price ?? o.price;
   const cur = o.display_currency ?? o.currency;
   const nightly = o.category === 'hotels' && o.check_in && o.check_out ? Math.max(1, Math.round((Date.parse(o.check_out) - Date.parse(o.check_in)) / 86400000)) : 0;
+  const own = o.own_booking;
+  const wa = (href: string, label: string, cls: string) => `<a class="btn ${cls}" href="${href}" target="_blank" rel="nofollow noopener">${WA_ICON}<span>${esc(label)}</span></a>`;
+  const book = own?.kind === 'own_fare'
+    ? wa(bookLink(o), t('results.bookWhatsapp'), 'btn-wa')
+    : `<a class="btn btn-gold" href="${bookLink(o)}" target="_blank" rel="nofollow sponsored noopener">${esc(t('results.book', { partner: o.provider_name }))}</a>`
+      + (own?.kind === 'rule' ? wa(`${bookLink(o)}?via=whatsapp`, t('results.orWhatsapp'), 'btn-wa-ghost') : '');
   return `<div class="side">
     <div class="amount">${esc(money(price, cur))}${nightly ? ` <small>${esc(t('results.total'))}</small>` : ''}</div>
     ${nightly ? `<div class="partner">${esc(money(price / nightly, cur))} ${esc(t('results.perNight'))}</div>` : ''}
-    <a class="btn btn-gold" href="${bookLink(o)}" target="_blank" rel="nofollow sponsored noopener">${esc(t('results.book', { partner: o.provider_name }))}</a>
+    ${book}
+    ${own ? `<div class="partner">${esc(t('results.whatsappNote'))}</div>` : ''}
     ${o.alternatives?.length ? `<div class="partner">${esc(t('results.alsoOn', { n: o.alternatives.length }))}: ${o.alternatives.slice(0, 3).map((a) => `<a href="${api(`/go/${encodeURIComponent(state.resp!.search_id)}/${encodeURIComponent(a.offer_id)}`)}" target="_blank" rel="nofollow sponsored noopener">${esc(a.provider_name)} ${esc(money(a.price, cur))}</a>`).join(' · ')}</div>` : ''}
     ${o.subtitle === 'cached' ? `<span class="badge warn" title="${esc(t('results.cached'))}">${esc(t('results.cached'))}</span>` : ''}
   </div>`;
@@ -95,13 +102,18 @@ function itin(dep?: string, arr?: string, from?: string, to?: string, mins?: num
   </div>`;
 }
 
+const WA_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.1 5.1 0 0 0 1.1 2.7 11.7 11.7 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z"/></svg>';
+
 function flightCard(o: NormalizedOffer) {
   const logo = o.airline ? `<img src="${AIRLINE_LOGO(o.airline)}" width="28" height="28" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : '';
-  return `<article class="offer">
+  const own = o.own_booking?.kind === 'own_fare';
+  return `<article class="offer${own ? ' offer-own' : ''}">
     <div>
+      ${own ? `<span class="badge own">${esc(t('results.ownBadge'))}</span>` : ''}
       <div class="airline">${logo}<span>${esc(o.airline_name || o.airline || '')}</span>${o.flight_number ? `<span class="c" style="color:var(--muted);font-weight:500">${esc(o.flight_number)}</span>` : ''}</div>
       ${itin(o.depart_at, o.arrive_at, o.origin, o.destination, o.duration, o.stops)}
       ${o.return_depart_at ? itin(o.return_depart_at, o.return_arrive_at, o.destination, o.origin, o.return_duration, o.return_stops) : ''}
+      ${o.baggage || o.own_booking?.note ? `<p class="own-info">${o.baggage ? `<span>${esc(t('results.baggage'))}: ${esc(o.baggage)}</span>` : ''}${o.own_booking?.note ? `<span>${esc(o.own_booking.note)}</span>` : ''}</p>` : ''}
     </div>
     ${sideHtml(o)}
   </article>`;
@@ -182,6 +194,8 @@ function renderList() {
   const list = sortOffers(applyFilters(all), state.sort);
   const cat = state.resp!.query.category;
   $('[data-result-count]').textContent = t('results.count', { n: list.length });
+  const note = document.querySelector('[data-redirect-note]');
+  if (note) note.textContent = t(state.resp!.offers.some((o) => o.own_booking) ? 'results.redirectNoteOwn' : 'results.redirectNote');
   // "fastest" only means something where offers have a duration
   $('[data-sort-fastest]').hidden = !(cat === 'flights' || cat === 'transfers' || all.some((o) => o.duration));
   // sort button sub-labels: cheapest price / fastest duration for each sort

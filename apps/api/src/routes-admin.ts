@@ -4,6 +4,7 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
 import {
   blankDefinition, maskText, CATEGORIES, NORMALIZED_FIELDS, TRANSFORMS, REQUEST_VARS, GenericConnector, sampleQuery,
+  OwnBookingSchema, OwnFaresSchema, OWN_PROVIDER_ID, OWN_PROVIDER_NAME,
   type ParsedResponse, type SearchQuery,
 } from '@gracelink/core';
 import type { AppContext } from './platform';
@@ -438,11 +439,12 @@ adminRoutes.get('/analytics', async (c) => {
   const day = "strftime('%Y-%m-%d', created_at/1000, 'unixepoch')";
   const sWhere = `created_at BETWEEN ? AND ?${route ? ' AND route=?' : ''}`;
   const sArgs = [from, to, ...(route ? [route] : [])];
-  const kWhere = `created_at BETWEEN ? AND ?${route ? ' AND route=?' : ''}${cf ? ' AND connector_id=?' : ''}`;
+  const kWhere = `channel='partner' AND created_at BETWEEN ? AND ?${route ? ' AND route=?' : ''}${cf ? ' AND connector_id=?' : ''}`;
   const kArgs = [from, to, ...(route ? [route] : []), ...(cf ? [cf] : [])];
+  const wWhere = kWhere.replace("channel='partner'", "channel='whatsapp'");
   const vWhere = `v.created_at BETWEEN ? AND ?${cf ? ' AND v.connector_id=?' : ''}${route ? ' AND k.route=?' : ''}`;
   const vArgs = [from, to, ...(cf ? [cf] : []), ...(route ? [route] : [])];
-  const [searches, clicks, failed, conv, byConnector, convByConnector, byRoute, convByRoute, dailyS, dailyK, dailyV, perf] = await Promise.all([
+  const [searches, clicks, failed, conv, byConnector, convByConnector, byRoute, convByRoute, dailyS, dailyK, dailyV, perf, wa, waByConnector, waIssued] = await Promise.all([
     app.db.first<{ n: number }>(`SELECT COUNT(*) AS n FROM searches WHERE ${sWhere}`, ...sArgs),
     app.db.first<{ n: number }>(`SELECT COUNT(*) AS n FROM clicks WHERE status='redirected' AND ${kWhere}`, ...kArgs),
     app.db.first<{ n: number }>(`SELECT COUNT(*) AS n FROM clicks WHERE status='failed' AND ${kWhere}`, ...kArgs),
@@ -455,15 +457,18 @@ adminRoutes.get('/analytics', async (c) => {
     app.db.all<{ d: string; n: number }>(`SELECT ${day} AS d, COUNT(*) AS n FROM clicks WHERE status='redirected' AND ${kWhere} GROUP BY d ORDER BY d`, ...kArgs),
     app.db.all<{ d: string; n: number; commission: number }>(`SELECT strftime('%Y-%m-%d', v.created_at/1000, 'unixepoch') AS d, COUNT(*) AS n, COALESCE(SUM(v.commission),0) AS commission FROM conversions v LEFT JOIN clicks k ON k.id=v.click_id WHERE ${vWhere} GROUP BY d ORDER BY d`, ...vArgs),
     app.db.all<{ connector_id: string; calls: number; errors: number; avg_ms: number; slow: number }>(`SELECT connector_id, COUNT(*) AS calls, SUM(CASE WHEN error IS NOT NULL OR status>=400 THEN 1 ELSE 0 END) AS errors, AVG(duration_ms) AS avg_ms, SUM(CASE WHEN duration_ms>3000 THEN 1 ELSE 0 END) AS slow FROM provider_logs WHERE created_at BETWEEN ? AND ?${cf ? ' AND connector_id=?' : ''} GROUP BY connector_id`, from, to, ...(cf ? [cf] : [])),
+    app.db.first<{ n: number }>(`SELECT COUNT(*) AS n FROM clicks WHERE status='redirected' AND ${wWhere}`, ...kArgs),
+    app.db.all<{ connector_id: string; n: number }>(`SELECT connector_id, COUNT(*) AS n FROM clicks WHERE status='redirected' AND ${wWhere} GROUP BY connector_id`, ...kArgs),
+    app.db.first<{ n: number }>(`SELECT COUNT(*) AS n FROM clicks WHERE lead_status='issued' AND ${wWhere}`, ...kArgs),
   ]);
-  const names = Object.fromEntries((await listConnectors(app.db)).map((r) => [r.id, r.name]));
-  const ids = new Set([...byConnector.map((x) => x.connector_id), ...convByConnector.map((x) => x.connector_id), ...perf.map((x) => x.connector_id)]);
+  const names: Record<string, string> = { [OWN_PROVIDER_ID]: `${OWN_PROVIDER_NAME} (own fares)`, ...Object.fromEntries((await listConnectors(app.db)).map((r) => [r.id, r.name])) };
+  const ids = new Set([...byConnector.map((x) => x.connector_id), ...convByConnector.map((x) => x.connector_id), ...perf.map((x) => x.connector_id), ...waByConnector.map((x) => x.connector_id)]);
   const connectors = [...ids].map((id) => {
     const k = byConnector.find((x) => x.connector_id === id)?.clicks ?? 0;
     const v = convByConnector.find((x) => x.connector_id === id);
     const pf = perf.find((x) => x.connector_id === id);
-    return { id, name: names[id] ?? `${id} (deleted)`, deleted: !names[id], clicks: k, conversions: v?.conversions ?? 0, commission: v?.commission ?? 0, conversionRate: k ? (v?.conversions ?? 0) / k : 0, calls: pf?.calls ?? 0, errors: pf?.errors ?? 0, avgMs: pf ? Math.round(pf.avg_ms) : null, slow: pf?.slow ?? 0 };
-  }).sort((a, b) => b.clicks - a.clicks);
+    return { id, name: names[id] ?? `${id} (deleted)`, deleted: !names[id], clicks: k, conversions: v?.conversions ?? 0, commission: v?.commission ?? 0, conversionRate: k ? (v?.conversions ?? 0) / k : 0, whatsapp: waByConnector.find((x) => x.connector_id === id)?.n ?? 0, calls: pf?.calls ?? 0, errors: pf?.errors ?? 0, avgMs: pf ? Math.round(pf.avg_ms) : null, slow: pf?.slow ?? 0 };
+  }).sort((a, b) => (b.clicks + b.whatsapp) - (a.clicks + a.whatsapp));
   const routes = byRoute.map((r) => {
     const k = convByRoute.find((x) => x.route === r.route)?.clicks ?? 0;
     return { route: r.route, searches: r.searches, clicks: k, ctr: r.searches ? k / r.searches : 0 };
@@ -478,7 +483,7 @@ adminRoutes.get('/analytics', async (c) => {
   const k = clicks?.n ?? 0;
   return c.json({
     range: { from: new Date(from).toISOString().slice(0, 10), to: new Date(to).toISOString().slice(0, 10) },
-    totals: { searches: s, clicks: k, ctr: s ? k / s : 0, failedRedirects: failed?.n ?? 0, conversions: conv?.n ?? 0, commission: conv?.commission ?? 0, confirmedCommission: conv?.confirmed ?? 0, bookingValue: conv?.amount ?? 0 },
+    totals: { searches: s, clicks: k, ctr: s ? k / s : 0, failedRedirects: failed?.n ?? 0, conversions: conv?.n ?? 0, commission: conv?.commission ?? 0, confirmedCommission: conv?.confirmed ?? 0, bookingValue: conv?.amount ?? 0, whatsappRequests: wa?.n ?? 0, whatsappIssued: waIssued?.n ?? 0 },
     connectors, routes, days,
     note: 'Commission is summed as reported by partners (mixed currencies are not converted).',
   });
@@ -490,9 +495,36 @@ adminRoutes.get('/conversions', async (c) => {
 });
 
 adminRoutes.get('/clicks', async (c) => {
-  const status = c.req.query('status');
-  const rows = await c.get('app').db.all(`SELECT id, sub_id, search_id, connector_id, category, route, price, currency, display_price, display_currency, target_host, status, error, country, locale, created_at FROM clicks ${status ? 'WHERE status=?' : ''} ORDER BY created_at DESC LIMIT 200`, ...(status ? [status] : []));
-  return c.json({ clicks: rows });
+  const p = z.object({
+    status: z.enum(['redirected', 'failed']).optional(),
+    channel: z.enum(['partner', 'whatsapp']).optional(),
+    lead: z.enum(['new', 'contacted', 'issued', 'cancelled']).optional(),
+  }).safeParse(c.req.query());
+  if (!p.success) return c.json({ error: 'Invalid query' }, 400);
+  const where: string[] = [];
+  const args: unknown[] = [];
+  if (p.data.status) { where.push('status=?'); args.push(p.data.status); }
+  if (p.data.channel) { where.push('channel=?'); args.push(p.data.channel); }
+  if (p.data.lead) { where.push('lead_status=?'); args.push(p.data.lead); }
+  const rows = await c.get('app').db.all<Record<string, unknown>>(`SELECT id, sub_id, search_id, connector_id, category, route, price, currency, display_price, display_currency, target_host, status, error, country, locale, created_at, channel, details, lead_status, lead_note, lead_updated_at FROM clicks ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC LIMIT 200`, ...args);
+  return c.json({ clicks: rows.map((r) => ({ ...r, details: r.details ? safeJson(String(r.details)) : null, reference: r.channel === 'whatsapp' ? String(r.sub_id).toUpperCase() : null })) });
+});
+
+function safeJson(s: string): unknown {
+  try { return JSON.parse(s); } catch { return null; }
+}
+
+/** The team records what happened to a WhatsApp booking request. */
+adminRoutes.put('/clicks/:id/lead', role('manager'), async (c) => {
+  const app = c.get('app');
+  const id = c.req.param('id')!;
+  const p = z.object({ status: z.enum(['new', 'contacted', 'issued', 'cancelled']), note: z.string().max(1000).default('') }).safeParse(await c.req.json().catch(() => undefined));
+  if (!p.success) return c.json({ error: 'Invalid lead update', issues: issues(p.error) }, 400);
+  const row = await app.db.first<{ id: string }>("SELECT id FROM clicks WHERE id=? AND channel='whatsapp'", id);
+  if (!row) return c.json({ error: 'Request not found' }, 404);
+  await app.db.run('UPDATE clicks SET lead_status=?, lead_note=?, lead_updated_at=? WHERE id=?', p.data.status, p.data.note || null, now(), id);
+  await audit(app.db, c.get('user'), 'lead.updated', 'click', id, { status: p.data.status });
+  return c.json({ ok: true });
 });
 
 // ---------------- logs ----------------
@@ -535,6 +567,8 @@ ContentValidators.destinations = z.array(z.object({ code: z.string().regex(/^[A-
 ContentValidators.landing_pages = z.array(z.object({ origin: z.string().regex(/^[A-Z]{3}$/), destination: z.string().regex(/^[A-Z]{3}$/), title: localized, description: localized, body: localized.optional() })).max(500);
 ContentValidators.translations = z.object({ en: z.record(z.string().max(100), z.string().max(2000)).default({}), ar: z.record(z.string().max(100), z.string().max(2000)).default({}) });
 ContentValidators.contacts = z.object({ brand: z.string().max(100), whatsapp: z.string().max(30).optional(), offices: z.array(z.object({ id: z.string().max(20), name: localized, company: z.string().max(150), phones: z.array(z.string().regex(/^\+?[0-9 ()-]{6,24}$/)).max(6), email: z.string().max(200).default(''), address: z.string().max(400).default('') })).max(10) });
+ContentValidators.own_booking = OwnBookingSchema;
+ContentValidators.own_fares = OwnFaresSchema;
 ContentValidators.seo = z.object({ siteName: z.string().max(100), defaultTitle: localized, defaultDescription: localized });
 
 adminRoutes.get('/content', async (c) => c.json(await getAllContent(c.get('app').db)));
