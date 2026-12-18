@@ -1,0 +1,254 @@
+/** Search form: category tabs, autocomplete combobox, travellers popover, multi-city legs, validation. */
+import { addDays, getJson, isoDate, locale, t } from './common';
+
+type Place = { code: string; name: string; city?: string; country?: string; type: string };
+
+const debounce = <A extends unknown[]>(fn: (...a: A) => void, ms: number) => {
+  let h: ReturnType<typeof setTimeout>;
+  return (...a: A) => { clearTimeout(h); h = setTimeout(() => fn(...a), ms); };
+};
+
+function attachAutocomplete(field: HTMLElement) {
+  if (field.dataset.acBound) return;
+  field.dataset.acBound = '1';
+  const input = field.querySelector<HTMLInputElement>('[data-ac-input]')!;
+  const code = field.querySelector<HTMLInputElement>('[data-ac-code]')!;
+  const cityOnly = field.dataset.ac === 'city';
+  const list = document.createElement('ul');
+  list.className = 'ac-list';
+  list.setAttribute('role', 'listbox');
+  list.id = 'ac-' + Math.random().toString(36).slice(2, 8);
+  list.hidden = true;
+  input.setAttribute('aria-controls', list.id);
+  field.appendChild(list);
+  let items: Place[] = [];
+  let active = -1;
+
+  const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; };
+  const choose = (p: Place) => {
+    input.value = cityOnly ? (p.city || p.name) : `${p.name} (${p.code})`;
+    code.value = p.code;
+    if (cityOnly) input.dataset.city = p.city || p.name;
+    close();
+    input.dispatchEvent(new Event('gl:chosen', { bubbles: true }));
+  };
+  const render = () => {
+    list.innerHTML = '';
+    items.forEach((p, i) => {
+      const li = document.createElement('li');
+      li.setAttribute('role', 'option');
+      li.id = `${list.id}-${i}`;
+      li.setAttribute('aria-selected', String(i === active));
+      li.innerHTML = `<span class="code"></span><span><span class="name"></span> <span class="sub"></span></span>`;
+      li.querySelector('.code')!.textContent = p.code;
+      li.querySelector('.name')!.textContent = p.name;
+      li.querySelector('.sub')!.textContent = [p.type === 'airport' ? p.city : '', p.country].filter(Boolean).join(', ');
+      li.addEventListener('mousedown', (e) => { e.preventDefault(); choose(p); });
+      list.appendChild(li);
+    });
+    list.hidden = items.length === 0;
+    input.setAttribute('aria-expanded', String(!list.hidden));
+    input.setAttribute('aria-activedescendant', active >= 0 ? `${list.id}-${active}` : '');
+  };
+  const lookup = debounce(async (q: string) => {
+    if (q.length < 2) { items = []; render(); return; }
+    try {
+      const r = await getJson<{ places: Place[] }>(`/places?q=${encodeURIComponent(q)}&locale=${locale()}${cityOnly ? '&types=city' : ''}`);
+      if (input.value.trim() !== q) return;
+      items = r.places;
+      active = items.length ? 0 : -1;
+      render();
+    } catch { items = []; render(); }
+  }, 180);
+  input.addEventListener('input', () => {
+    code.value = /^[A-Za-z]{3}$/.test(input.value.trim()) ? input.value.trim().toUpperCase() : '';
+    lookup(input.value.trim());
+  });
+  input.addEventListener('keydown', (e) => {
+    if (list.hidden) return;
+    if (e.key === 'ArrowDown') { active = Math.min(items.length - 1, active + 1); render(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { active = Math.max(0, active - 1); render(); e.preventDefault(); }
+    else if (e.key === 'Enter' && active >= 0) { choose(items[active]); e.preventDefault(); }
+    else if (e.key === 'Escape') close();
+  });
+  input.addEventListener('blur', () => setTimeout(close, 120));
+  input.addEventListener('focus', () => input.select());
+}
+
+export function initSearchForm() {
+  const form = document.querySelector<HTMLFormElement>('[data-search-form]');
+  if (!form) return;
+  const $ = <T extends Element = HTMLElement>(s: string) => form.querySelector<T>(s)!;
+  const $$ = <T extends Element = HTMLElement>(s: string) => [...form.querySelectorAll<T>(s)];
+  const params = new URLSearchParams(location.search);
+  const today = isoDate(new Date());
+  const err = $('[data-form-error]');
+
+  // ---- tabs (categories with an enabled connector) ----
+  const catInput = $<HTMLInputElement>('input[name="category"]');
+  const setCat = (cat: string) => {
+    catInput.value = cat;
+    for (const b of $$<HTMLButtonElement>('[data-cat]')) b.setAttribute('aria-selected', String(b.dataset.cat === cat));
+    $('[data-panel="flights"]').hidden = cat !== 'flights';
+    $('[data-panel="stay"]').hidden = cat === 'flights';
+    const stay = cat === 'hotels';
+    $('[data-lbl-in]').textContent = stay ? t('form.checkin') : t('form.depart');
+    $('[data-lbl-out]').textContent = stay ? t('form.checkout') : t('form.return');
+  };
+  for (const b of $$<HTMLButtonElement>('[data-cat]')) b.addEventListener('click', () => setCat(b.dataset.cat!));
+  getJson<{ categories: string[] }>('/categories').then((r) => {
+    for (const b of $$<HTMLButtonElement>('[data-cat]')) b.hidden = b.dataset.cat !== 'flights' && !r.categories.includes(b.dataset.cat!);
+  }).catch(() => { /* flights only */ });
+
+  // ---- trip type ----
+  const tripInput = $<HTMLInputElement>('input[name="trip"]');
+  const setTrip = (trip: string) => {
+    tripInput.value = trip;
+    for (const b of $$<HTMLButtonElement>('[data-trip]')) b.setAttribute('aria-pressed', String(b.dataset.trip === trip));
+    $('[data-simple]').hidden = trip === 'multi';
+    $('[data-legs]').hidden = trip !== 'multi';
+    $('[data-return]').hidden = trip === 'oneway';
+    if (trip === 'multi' && !$$('[data-leg-list] .leg').length) { addLeg(); addLeg(); }
+  };
+  for (const b of $$<HTMLButtonElement>('[data-trip]')) b.addEventListener('click', () => setTrip(b.dataset.trip!));
+
+  // ---- autocomplete ----
+  for (const f of $$('[data-ac]')) attachAutocomplete(f);
+  $('[data-swap]').addEventListener('click', () => {
+    const [a, b] = $$('[data-simple] [data-ac]');
+    const ai = a.querySelector<HTMLInputElement>('[data-ac-input]')!, bi = b.querySelector<HTMLInputElement>('[data-ac-input]')!;
+    const ac = a.querySelector<HTMLInputElement>('[data-ac-code]')!, bc = b.querySelector<HTMLInputElement>('[data-ac-code]')!;
+    [ai.value, bi.value] = [bi.value, ai.value];
+    [ac.value, bc.value] = [bc.value, ac.value];
+  });
+
+  // ---- multi-city legs ----
+  const legList = $('[data-leg-list]');
+  const tpl = $<HTMLTemplateElement>('[data-leg-template]');
+  function addLeg(prefill?: { origin: string; destination: string; date: string }) {
+    if (legList.children.length >= 6) return;
+    const node = tpl.content.firstElementChild!.cloneNode(true) as HTMLElement;
+    legList.appendChild(node);
+    node.querySelectorAll<HTMLElement>('[data-ac]').forEach(attachAutocomplete);
+    const date = node.querySelector<HTMLInputElement>('[data-leg-date]')!;
+    date.min = today;
+    const prev = legList.children[legList.children.length - 2] as HTMLElement | undefined;
+    if (prefill) {
+      node.querySelector<HTMLInputElement>('[data-leg-from]')!.value = prefill.origin;
+      node.querySelectorAll<HTMLInputElement>('[data-ac-input]')[0].value = prefill.origin;
+      node.querySelector<HTMLInputElement>('[data-leg-to]')!.value = prefill.destination;
+      node.querySelectorAll<HTMLInputElement>('[data-ac-input]')[1].value = prefill.destination;
+      date.value = prefill.date;
+    } else if (prev) {
+      const to = prev.querySelector<HTMLInputElement>('[data-leg-to]')!;
+      node.querySelector<HTMLInputElement>('[data-leg-from]')!.value = to.value;
+      node.querySelectorAll<HTMLInputElement>('[data-ac-input]')[0].value = prev.querySelectorAll<HTMLInputElement>('[data-ac-input]')[1].value;
+      const pd = prev.querySelector<HTMLInputElement>('[data-leg-date]')!.value;
+      if (pd) date.value = addDays(pd, 4);
+    }
+    node.querySelector('[data-leg-remove]')!.addEventListener('click', () => { if (legList.children.length > 2) node.remove(); });
+  }
+  $('[data-leg-add]').addEventListener('click', () => addLeg());
+
+  // ---- travellers popover ----
+  const counts: Record<string, number> = { adults: 1, children: 0, infants: 0 };
+  const paxBtn = $<HTMLButtonElement>('[data-pax-toggle]');
+  const pop = $('[data-pax-pop]');
+  const cabin = $<HTMLSelectElement>('select[name="cabin"]');
+  const renderPax = () => {
+    for (const k of Object.keys(counts)) {
+      $(`[data-count="${k}"]`).textContent = String(counts[k]);
+      $<HTMLInputElement>(`input[name="${k}"]`).value = String(counts[k]);
+    }
+    for (const b of $$<HTMLButtonElement>('[data-step]')) {
+      const [k, d] = b.dataset.step!.split(':');
+      const total = counts.adults + counts.children + counts.infants;
+      const next = counts[k] + Number(d);
+      b.disabled = next < (k === 'adults' ? 1 : 0) || (Number(d) > 0 && total >= 9) || (k === 'infants' && next > counts.adults);
+    }
+    const n = counts.adults + counts.children + counts.infants;
+    paxBtn.textContent = `${n} · ${cabin.options[cabin.selectedIndex].text}`;
+  };
+  for (const b of $$<HTMLButtonElement>('[data-step]')) b.addEventListener('click', () => {
+    const [k, d] = b.dataset.step!.split(':');
+    counts[k] += Number(d);
+    if (counts.infants > counts.adults) counts.infants = counts.adults;
+    renderPax();
+  });
+  const togglePop = (open: boolean) => { pop.hidden = !open; paxBtn.setAttribute('aria-expanded', String(open)); };
+  paxBtn.addEventListener('click', () => togglePop(pop.hidden));
+  $('[data-pax-done]').addEventListener('click', () => { togglePop(false); paxBtn.focus(); });
+  cabin.addEventListener('change', renderPax);
+  document.addEventListener('click', (e) => { if (!pop.hidden && !$('[data-pax]').contains(e.target as Node)) togglePop(false); });
+  pop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { togglePop(false); paxBtn.focus(); } });
+
+  // ---- dates ----
+  const depart = $<HTMLInputElement>('input[name="depart"]');
+  const ret = $<HTMLInputElement>('input[name="return"]');
+  const cin = $<HTMLInputElement>('input[name="checkin"]');
+  const cout = $<HTMLInputElement>('input[name="checkout"]');
+  for (const d of [depart, ret, cin, cout]) d.min = today;
+  depart.addEventListener('change', () => { ret.min = depart.value; if (ret.value && ret.value < depart.value) ret.value = addDays(depart.value, 7); });
+  cin.addEventListener('change', () => { cout.min = addDays(cin.value, 1); if (!cout.value || cout.value <= cin.value) cout.value = addDays(cin.value, 3); });
+
+  // ---- prefill (results page / landing pages) ----
+  const p = (k: string) => params.get(k) || '';
+  const fromCode = p('from') || form.querySelector<HTMLInputElement>('input[name="from"]')!.value;
+  const toCode = p('to') || form.querySelector<HTMLInputElement>('input[name="to"]')!.value;
+  if (fromCode) { $<HTMLInputElement>('input[name="from"]').value = fromCode; $<HTMLInputElement>('#f-from').value = fromCode; }
+  if (toCode) { $<HTMLInputElement>('input[name="to"]').value = toCode; $<HTMLInputElement>('#f-to').value = toCode; }
+  depart.value = p('depart') || addDays(today, 21);
+  ret.value = p('return') || addDays(depart.value, 7);
+  cin.value = p('checkin') || addDays(today, 21);
+  cout.value = p('checkout') || addDays(cin.value, 3);
+  for (const k of Object.keys(counts)) if (p(k)) counts[k] = Math.max(k === 'adults' ? 1 : 0, Math.min(9, Number(p(k)) || 0));
+  if (p('cabin')) cabin.value = p('cabin');
+  if (p('location')) { $<HTMLInputElement>('#s-loc').value = p('location'); $<HTMLInputElement>('input[name="dest"]').value = p('dest'); }
+  if (p('guests')) $<HTMLSelectElement>('select[name="guests"]').value = p('guests');
+  if (p('flex') === '1') $<HTMLInputElement>('input[name="flex"]').checked = true;
+  renderPax();
+  setCat(p('category') || 'flights');
+  if (p('trip') === 'multi' && p('legs')) {
+    p('legs').split(',').forEach((l) => { const [o, d, dt] = l.split('-'); if (o && d && dt) addLeg({ origin: o, destination: d, date: `${dt.slice(0, 4)}-${dt.slice(4, 6)}-${dt.slice(6, 8)}` }); });
+  }
+  setTrip(p('trip') || 'round');
+
+  // ---- submit ----
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    err.hidden = true;
+    const cat = catInput.value;
+    const out = new URLSearchParams({ category: cat });
+    const fail = (m: string) => { err.textContent = m; err.hidden = false; return; };
+    if (cat === 'flights') {
+      const trip = tripInput.value;
+      out.set('trip', trip);
+      if (trip === 'multi') {
+        const legs = [...legList.querySelectorAll('.leg')].map((n) => ({
+          o: n.querySelector<HTMLInputElement>('[data-leg-from]')!.value, d: n.querySelector<HTMLInputElement>('[data-leg-to]')!.value, dt: n.querySelector<HTMLInputElement>('[data-leg-date]')!.value,
+        }));
+        if (legs.some((l) => !/^[A-Z]{3}$/.test(l.o) || !/^[A-Z]{3}$/.test(l.d) || !l.dt)) return fail(locale() === 'ar' ? 'يرجى اختيار المطارات والتواريخ لكل رحلة.' : 'Please choose airports and a date for every flight.');
+        out.set('legs', legs.map((l) => `${l.o}-${l.d}-${l.dt.replace(/-/g, '')}`).join(','));
+      } else {
+        const from = $<HTMLInputElement>('input[name="from"]').value, to = $<HTMLInputElement>('input[name="to"]').value;
+        if (!/^[A-Z]{3}$/.test(from) || !/^[A-Z]{3}$/.test(to)) return fail(locale() === 'ar' ? 'يرجى اختيار مدينة أو مطار المغادرة والوصول من القائمة.' : 'Please pick your departure and arrival city or airport from the list.');
+        if (from === to) return fail(locale() === 'ar' ? 'المغادرة والوصول متطابقان.' : 'Origin and destination are the same.');
+        out.set('from', from); out.set('to', to); out.set('depart', depart.value);
+        if (trip === 'round') out.set('return', ret.value);
+      }
+      for (const k of Object.keys(counts)) out.set(k, String(counts[k]));
+      out.set('cabin', cabin.value);
+      if ($<HTMLInputElement>('input[name="flex"]').checked) out.set('flex', '1');
+    } else {
+      const loc = $<HTMLInputElement>('#s-loc');
+      const name = (loc.dataset.city || loc.value).trim();
+      if (name.length < 2) return fail(locale() === 'ar' ? 'يرجى إدخال الوجهة.' : 'Please enter a destination.');
+      out.set('location', name);
+      const dest = $<HTMLInputElement>('input[name="dest"]').value;
+      if (dest) out.set('dest', dest);
+      out.set('checkin', cin.value); out.set('checkout', cout.value);
+      out.set('guests', $<HTMLSelectElement>('select[name="guests"]').value);
+    }
+    location.href = form.getAttribute('action') + '?' + out.toString();
+  });
+}

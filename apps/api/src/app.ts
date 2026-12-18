@@ -1,6 +1,7 @@
 /** Runtime-independent Hono application. */
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { bodyLimit } from 'hono/body-limit';
 import type { AppContext } from './platform';
 import { publicRoutes } from './routes-public';
 import { adminRoutes, runHealthCheck } from './routes-admin';
@@ -41,6 +42,12 @@ export function createApp(getApp: (c: any) => AppContext) {
     if (!origins.length) return next();
     return cors({ origin: origins, credentials: true, allowHeaders: ['content-type', 'x-csrf-token'], allowMethods: ['GET', 'POST', 'PUT', 'DELETE'], maxAge: 600 })(c, next);
   });
+
+  // Request size limits (also bounds the work zod does on untrusted input)
+  const tooLarge = (c: any) => c.json({ error: 'Request body too large' }, 413);
+  const adminLimit = bodyLimit({ maxSize: 1024 * 1024, onError: tooLarge });
+  const publicLimit = bodyLimit({ maxSize: 64 * 1024, onError: tooLarge });
+  app.use('/api/*', (c, next) => (new URL(c.req.url).pathname.startsWith('/api/admin/') ? adminLimit(c, next) : publicLimit(c, next)));
 
   app.get('/api/health', (c) => c.json({ ok: true, time: new Date().toISOString() }));
   app.route('/api', publicRoutes);

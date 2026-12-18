@@ -1,0 +1,18 @@
+---
+import Base from '../../../layouts/Base.astro';
+import { makeT, localePath } from '../../../lib/i18n';
+const t = makeT('ar');
+---
+<Base locale="ar" path="/redirect-error/" title={t('redirect.title')} noindex solidHeader>
+  <section class="block container prose">
+    <h1 style="font-family:var(--font-display);font-weight:500">{t('redirect.title')}</h1>
+    <p>{t('redirect.body')}</p>
+    <p class="powered" id="reason"></p>
+    <a class="btn btn-gold" href="javascript:history.back()" data-back>{t('redirect.back')}</a>
+    <a class="btn btn-ghost" href={localePath('ar', '/')}>GraceLink</a>
+  </section>
+  <script>
+    const r = new URLSearchParams(location.search).get('reason');
+    if (r) document.getElementById('reason')!.textContent = r.slice(0, 120);
+  </script>
+</Base>

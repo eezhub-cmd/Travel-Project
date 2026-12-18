@@ -462,7 +462,7 @@ adminRoutes.get('/analytics', async (c) => {
     const k = byConnector.find((x) => x.connector_id === id)?.clicks ?? 0;
     const v = convByConnector.find((x) => x.connector_id === id);
     const pf = perf.find((x) => x.connector_id === id);
-    return { id, name: names[id] ?? id, clicks: k, conversions: v?.conversions ?? 0, commission: v?.commission ?? 0, conversionRate: k ? (v?.conversions ?? 0) / k : 0, calls: pf?.calls ?? 0, errors: pf?.errors ?? 0, avgMs: pf ? Math.round(pf.avg_ms) : null, slow: pf?.slow ?? 0 };
+    return { id, name: names[id] ?? `${id} (deleted)`, deleted: !names[id], clicks: k, conversions: v?.conversions ?? 0, commission: v?.commission ?? 0, conversionRate: k ? (v?.conversions ?? 0) / k : 0, calls: pf?.calls ?? 0, errors: pf?.errors ?? 0, avgMs: pf ? Math.round(pf.avg_ms) : null, slow: pf?.slow ?? 0 };
   }).sort((a, b) => b.clicks - a.clicks);
   const routes = byRoute.map((r) => {
     const k = convByRoute.find((x) => x.route === r.route)?.clicks ?? 0;

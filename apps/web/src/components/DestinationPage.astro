@@ -1,0 +1,36 @@
+---
+import Base from '../layouts/Base.astro';
+import SearchForm from './SearchForm.astro';
+import { makeT, localePath, type Locale } from '../lib/i18n';
+import { allRoutes, getContent, placeName } from '../lib/build-data';
+
+interface Props { locale: Locale; dest: any }
+const { locale, dest } = Astro.props;
+const content = await getContent();
+const t = makeT(locale, content.translations?.[locale] || {});
+const city = dest.name[locale];
+const airports: Record<string, string[]> = { LON: ['LON', 'LHR', 'LGW', 'STN'], IST: ['IST', 'SAW'] };
+const codes = airports[dest.code] || [dest.code];
+const routes = (await allRoutes()).filter((r) => codes.includes(r.destination));
+const path = `/destinations/${dest.code.toLowerCase()}/`;
+---
+<Base locale={locale} path={path} title={t('dest.title', { city })} description={dest.intro[locale]}>
+  <div class="page-hero">
+    <div class="container">
+      <p class="kicker">{dest.country}</p>
+      <h1>{t('dest.title', { city })}</h1>
+      <p class="prose" style="opacity:.85">{dest.intro[locale]}</p>
+    </div>
+  </div>
+  <div class="container search-wrap" style="margin-top:-40px">
+    <SearchForm locale={locale} destination={dest.code} />
+  </div>
+  {routes.length > 0 && (
+    <section class="block container">
+      <div class="section-head"><h2>{t('dest.flights', { city })}</h2></div>
+      <ul class="route-list">
+        {routes.map((r) => <li><a href={localePath(locale, `/flights/${r.origin.toLowerCase()}-${r.destination.toLowerCase()}/`)}><span>{placeName(r.origin, locale)} → {placeName(r.destination, locale)}</span></a></li>)}
+      </ul>
+    </section>
+  )}
+</Base>

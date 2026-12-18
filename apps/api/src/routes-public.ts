@@ -6,7 +6,7 @@ import type { AppContext } from './platform';
 import { buildAdapter, getAllContent, getConnector, getSettings, listConnectors, loadSecrets, now, postbackConfig } from './repo';
 import { loadStoredOffer, makeContext, rateLimitAllow, runSearch, writeProviderLogs } from './search';
 import { hashIp, shortId, timingSafeEqual } from './security';
-import { FALLBACK_PLACES } from './places';
+import { FALLBACK_PLACES } from '@gracelink/core/places';
 
 type HEnv = { Variables: { app: AppContext } };
 export const publicRoutes = new Hono<HEnv>();

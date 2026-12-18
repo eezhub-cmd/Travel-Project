@@ -1,0 +1,10 @@
+---
+import DestinationPage from '../../../components/DestinationPage.astro';
+import { getContent } from '../../../lib/build-data';
+export async function getStaticPaths() {
+  const c = await getContent();
+  return (c.destinations || []).map((d: any) => ({ params: { code: d.code.toLowerCase() }, props: { dest: d } }));
+}
+const { dest } = Astro.props;
+---
+<DestinationPage locale="ar" dest={dest} />
