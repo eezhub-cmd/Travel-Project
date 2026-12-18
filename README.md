@@ -143,6 +143,8 @@ Updating an existing deployment: run `npm run db:migrate:remote` in `apps/api` b
 
 ## GraceLink fares: flights issued by your team, booked over WhatsApp
 
+[العربية](#بالعربية-أسعار-جريس-لينك-والحجز-عبر-واتساب) · the same guide in Arabic is below.
+
 Some flights can be sold by the GraceLink team instead of a partner. The traveller picks the flight on the site, presses **Book with GraceLink on WhatsApp**, and WhatsApp opens with the flight details and a reference code already written. They press send, and your team takes it from there (confirming the fare, payment and ticketing happen outside the site).
 
 Set it up in **Admin → GraceLink fares** (managers and super admins):
@@ -159,6 +161,31 @@ Things to know:
 - A request is logged when the traveller presses the button, before they press send in WhatsApp, so some requests will have no matching chat.
 - The site shows the fare as entered; it does not check seat availability. Keep the date windows and prices current, and confirm with the traveller before issuing.
 - The link uses `https://wa.me/<number>?text=…`, which works with the WhatsApp app or WhatsApp Web and needs no WhatsApp Business API account.
+
+An Arabic version of this section follows.
+
+<div dir="rtl" lang="ar">
+
+### بالعربية: أسعار جريس لينك والحجز عبر واتساب
+
+يستطيع فريق جريس لينك بيع بعض الرحلات بنفسه بدلاً من الشريك. يختار المسافر الرحلة في الموقع ويضغط زر **احجز مع جريس لينك عبر واتساب**، فيفتح واتساب برسالة جاهزة فيها تفاصيل الرحلة ورقم مرجعي. يضغط المسافر «إرسال»، ثم يتولى فريقكم الباقي. تأكيد السعر والدفع وإصدار التذكرة كلها تتم خارج الموقع.
+
+يتم الإعداد من صفحة **GraceLink fares** في لوحة الإدارة، وهي متاحة لحسابات Manager و Super admin. لوحة الإدارة باللغة الإنجليزية، لذلك كُتبت أسماء الحقول والأزرار أدناه كما تظهر فيها.
+
+1. **التفعيل ورقم واتساب:** شغّل المفتاح في أعلى الصفحة، وأدخل الرقم الذي يستقبل الطلبات في حقل **WhatsApp number for booking requests** بالصيغة الدولية، مثل <span dir="ltr">`+966 55 043 0050`</span>. إذا تركت الحقل فارغاً يُستخدم رقم واتساب المحفوظ في **Content ← Contact details**. ثم اضغط **Save**.
+2. **Own fares (أسعاركم الخاصة):** أضف كل سعر تبيعونه بزر **+ Add**. لكل سعر: شركة الطيران، والمسار (رمز مطار أو مدينة، فرمز `LON` يشمل `LHR` و `LGW` وغيرهما)، وذهاب وعودة أو ذهاب فقط، والدرجة، وفترة تواريخ المغادرة، وأرقام الرحلات وأوقاتها ذهاباً وعودة، وسعر البالغ (سعر الطفل وسعر الرضيع اختياريان)، والعملة، والأمتعة، وملاحظة قصيرة بالعربية والإنجليزية. عند بحث مطابق يظهر السعر عرضاً من **GraceLink Travel** عليه شارة **صادرة من جريس لينك**، ويُحسب الإجمالي من أسعار المسافرين.
+3. **Rules (القواعد):** حدّد عروض الشركاء التي يستطيع فريقكم إصدارها أيضاً، حسب شركة الطيران ومطار أو مدينة المغادرة والوصول. القائمة الفارغة تعني «أي». يبقى في هذه العروض زر **احجز عبر [اسم الشريك]**، فتبقى عمولة الإحالة محسوبة لكم، ويُضاف زر ثانٍ: **أو احجز مع فريقنا عبر واتساب**.
+4. **WhatsApp requests (طلبات واتساب):** تُسجَّل كل ضغطة على زر واتساب مع رقمها المرجعي والرحلة وعدد المسافرين والسعر الذي رآه المسافر. ابحث عن الرقم المرجعي الوارد في محادثة واتساب، ثم اضغط **Update** واختر الحالة: New (جديد)، أو Contacted (تم التواصل)، أو Ticket issued (صدرت التذكرة)، أو Cancelled (ملغى)، وأضف ملاحظة مثل رقم الحجز PNR. تعرض لوحة التحليلات عدد الطلبات وعدد ما صدرت تذاكره منها.
+
+تظهر التغييرات في نتائج البحث فوراً دون إعادة بناء الموقع. ولا يُنشر شيء من هذا الإعداد (رقم واتساب والأسعار والقواعد) في واجهة المحتوى العامة؛ يظهر الرقم فقط في رابط التحويل الذي يطلبه المسافر بنفسه.
+
+ملاحظات:
+
+- يُسجَّل الطلب لحظة ضغط المسافر على الزر، قبل أن يضغط «إرسال» في واتساب، لذلك قد لا تجد لبعض الطلبات محادثة مقابلة.
+- يعرض الموقع السعر كما أدخلتموه ولا يتحقق من توفر المقاعد. حدّثوا الأسعار وفترات التواريخ باستمرار، وأكّدوا مع المسافر قبل إصدار التذكرة.
+- الرابط بصيغة <span dir="ltr">`https://wa.me/<number>?text=…`</span>، ويعمل مع تطبيق واتساب أو واتساب ويب، ولا يحتاج إلى حساب WhatsApp Business API.
+
+</div>
 
 ## Adding a new API from the admin panel (no code, no redeploy)
 
