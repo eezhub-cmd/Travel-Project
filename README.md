@@ -51,9 +51,11 @@ Checks:
 
 ```bash
 npm test               # 37 tests: engine, mapping, SSRF, auth, Travelpayouts adapter, API end to end
-npm run typecheck
+npm run typecheck      # core, API, site and the Pages Function
 npm run build:web
 ```
+
+The same checks run on GitHub Actions (`.github/workflows/ci.yml`) for every pull request and every push to `main`. CI also bundles the API Worker with `wrangler deploy --dry-run` (no deployment, no Cloudflare credentials needed).
 
 ## Configuration
 
