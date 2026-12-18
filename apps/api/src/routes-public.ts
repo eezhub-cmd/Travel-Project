@@ -1,0 +1,290 @@
+/** Public API: search, autocomplete, calendar, content, click redirect, postbacks. */
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { CATEGORIES, TravelpayoutsAdapter, type SearchQuery } from '@gracelink/core';
+import type { AppContext } from './platform';
+import { buildAdapter, getAllContent, getConnector, getSettings, listConnectors, loadSecrets, now, postbackConfig } from './repo';
+import { loadStoredOffer, makeContext, rateLimitAllow, runSearch, writeProviderLogs } from './search';
+import { hashIp, shortId, timingSafeEqual } from './security';
+import { FALLBACK_PLACES } from './places';
+
+type HEnv = { Variables: { app: AppContext } };
+export const publicRoutes = new Hono<HEnv>();
+
+const iata = z.string().regex(/^[A-Za-z]{3}$/).transform((s) => s.toUpperCase());
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => !isNaN(Date.parse(d)), 'invalid date');
+
+export const SearchInput = z.object({
+  category: z.enum(CATEGORIES),
+  tripType: z.enum(['oneway', 'round', 'multi']).optional(),
+  origin: iata.optional(),
+  destination: z.string().min(2).max(80).optional(),
+  departDate: date.optional(),
+  returnDate: date.optional(),
+  legs: z.array(z.object({ origin: iata, destination: iata, date })).max(6).optional(),
+  adults: z.coerce.number().int().min(1).max(9).default(1),
+  children: z.coerce.number().int().min(0).max(8).default(0),
+  infants: z.coerce.number().int().min(0).max(4).default(0),
+  rooms: z.coerce.number().int().min(1).max(8).optional(),
+  cabin: z.enum(['economy', 'premium', 'business', 'first']).optional(),
+  location: z.string().max(80).optional(),
+  currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  locale: z.enum(['en', 'ar']).default('en'),
+}).superRefine((v, ctx) => {
+  const today = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  if (v.departDate && v.departDate < today) ctx.addIssue({ code: 'custom', message: 'Departure date is in the past', path: ['departDate'] });
+  if (v.departDate && v.returnDate && v.returnDate < v.departDate) ctx.addIssue({ code: 'custom', message: 'Return date is before departure', path: ['returnDate'] });
+  if (v.category === 'flights') {
+    if (v.tripType === 'multi') { if (!v.legs || v.legs.length < 2) ctx.addIssue({ code: 'custom', message: 'Multi-city needs at least 2 legs', path: ['legs'] }); }
+    else {
+      if (!v.origin || !v.destination || !/^[A-Za-z]{3}$/.test(v.destination)) ctx.addIssue({ code: 'custom', message: 'Origin and destination airport/city codes are required', path: ['origin'] });
+      if (!v.departDate) ctx.addIssue({ code: 'custom', message: 'Departure date is required', path: ['departDate'] });
+    }
+    if (v.infants > v.adults) ctx.addIssue({ code: 'custom', message: 'Each infant needs an adult', path: ['infants'] });
+  }
+  if (v.category === 'hotels' && (!v.departDate || !v.returnDate)) ctx.addIssue({ code: 'custom', message: 'Check-in and check-out dates are required', path: ['departDate'] });
+});
+
+function clientIp(c: { req: { header(n: string): string | undefined } }): string {
+  return c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for')?.split(',')[0].trim() || '0.0.0.0';
+}
+
+async function limitPublic(app: AppContext, c: any, bucket: string, perMinute: number): Promise<boolean> {
+  const ip = clientIp(c);
+  if (app.env.RL_PUBLIC) return (await app.env.RL_PUBLIC.limit({ key: `${bucket}:${ip}` })).success;
+  return rateLimitAllow(app, `pub:${bucket}:${await hashIp(ip, app.env.IP_HASH_SALT)}`, perMinute, 60);
+}
+
+publicRoutes.post('/search', async (c) => {
+  const app = c.get('app');
+  const settings = await getSettings(app.db);
+  if (!(await limitPublic(app, c, 'search', settings.publicSearchPerMinute))) return c.json({ error: 'Too many searches, please wait a minute.' }, 429);
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+  const parsed = SearchInput.safeParse(body);
+  if (!parsed.success) return c.json({ error: 'Invalid search', issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) }, 400);
+  const v = parsed.data;
+  const currency = v.currency && settings.currencies.includes(v.currency) ? v.currency : settings.defaultCurrency;
+  const q: SearchQuery = {
+    ...v,
+    destination: v.category === 'flights' && v.destination ? v.destination.toUpperCase() : v.destination,
+    tripType: v.category === 'flights' ? (v.tripType ?? (v.returnDate ? 'round' : 'oneway')) : undefined,
+    returnDate: v.tripType === 'oneway' ? undefined : v.returnDate,
+    currency,
+    country: (c.req.header('cf-ipcountry') || '').toUpperCase().slice(0, 2) || undefined,
+  };
+  const r = await runSearch(app, q);
+  c.header('cache-control', 'no-store');
+  return c.json(r);
+});
+
+/** Categories that currently have at least one enabled connector (drives the search tabs). */
+publicRoutes.get('/categories', async (c) => {
+  const app = c.get('app');
+  const rows = await listConnectors(app.db);
+  const cats = [...new Set(rows.filter((r) => r.enabled).map((r) => r.category))];
+  const s = await getSettings(app.db);
+  c.header('cache-control', 'public, max-age=60');
+  return c.json({ categories: CATEGORIES.filter((x) => cats.includes(x)), currencies: s.currencies, defaultCurrency: s.defaultCurrency, defaultOrigin: s.defaultOrigin });
+});
+
+/** Airport / city autocomplete (Travelpayouts places API, no token needed) with a local fallback. */
+publicRoutes.get('/places', async (c) => {
+  const app = c.get('app');
+  if (!(await limitPublic(app, c, 'places', 120))) return c.json({ error: 'Too many requests' }, 429);
+  const term = (c.req.query('q') || '').trim().slice(0, 50);
+  const locale = c.req.query('locale') === 'ar' ? 'ar' : 'en';
+  const types = c.req.query('types') === 'city' ? ['city'] : ['city', 'airport'];
+  if (term.length < 2) return c.json({ places: [] });
+  const key = `places:${locale}:${types.join(',')}:${term.toLowerCase()}`;
+  const cached = await app.cache.get(key);
+  if (cached) { c.header('cache-control', 'public, max-age=86400'); return c.json({ places: JSON.parse(cached) }); }
+  let places: { code: string; name: string; city?: string; country?: string; type: string }[] = [];
+  try {
+    const u = new URL('https://autocomplete.travelpayouts.com/places2');
+    u.searchParams.set('term', term);
+    u.searchParams.set('locale', locale);
+    for (const t of types) u.searchParams.append('types[]', t);
+    const res = await fetch(u.toString(), { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(3000) });
+    if (res.ok) {
+      const arr = (await res.json()) as any[];
+      places = arr.slice(0, 10).map((p) => ({ code: p.code, name: p.name, city: p.city_name || p.name, country: p.country_name, type: p.type }));
+    }
+  } catch { /* fallback below */ }
+  if (!places.length) {
+    const t = term.toLowerCase();
+    places = FALLBACK_PLACES.filter((p) => p.code.toLowerCase() === t || p.name.en.toLowerCase().includes(t) || p.name.ar.includes(term) || p.city.en.toLowerCase().includes(t))
+      .slice(0, 10).map((p) => ({ code: p.code, name: p.name[locale], city: p.city[locale], country: p.country, type: p.type }));
+  } else {
+    app.defer(app.cache.put(key, JSON.stringify(places), 86400));
+  }
+  return c.json({ places });
+});
+
+async function travelpayoutsAdapter(app: AppContext) {
+  const row = (await listConnectors(app.db)).find((r) => r.enabled && r.kind === 'builtin' && r.builtin === 'travelpayouts');
+  if (!row) return null;
+  const adapter = buildAdapter(row) as TravelpayoutsAdapter;
+  return { row, adapter, ctx: makeContext(app, adapter, await loadSecrets(app, row.id)) };
+}
+
+/** Price calendar (cheapest cached price per day) for flexible dates. */
+publicRoutes.get('/calendar', async (c) => {
+  const app = c.get('app');
+  if (!(await limitPublic(app, c, 'calendar', 60))) return c.json({ error: 'Too many requests' }, 429);
+  const p = z.object({ origin: iata, destination: iata, month: z.string().regex(/^\d{4}-\d{2}$/), currency: z.string().regex(/^[A-Z]{3}$/).default('SAR') }).safeParse(c.req.query());
+  if (!p.success) return c.json({ error: 'origin, destination (IATA) and month (YYYY-MM) are required' }, 400);
+  const { origin, destination, month, currency } = p.data;
+  const key = `cal:${origin}:${destination}:${month}:${currency}`;
+  const cached = await app.cache.get(key);
+  if (cached) return c.json(JSON.parse(cached));
+  const tp = await travelpayoutsAdapter(app);
+  if (!tp) return c.json({ days: {}, currency, source: null });
+  try {
+    const days = await tp.adapter.calendar(tp.ctx, origin, destination, month, currency);
+    const body = { days, currency, source: tp.adapter.name };
+    app.defer(app.cache.put(key, JSON.stringify(body), 3 * 3600));
+    return c.json(body);
+  } catch (e) {
+    app.defer(writeProviderLogs(app, null, tp.ctx.exchanges.map((x) => ({ ...x, connector_id: tp.row.id }))));
+    return c.json({ days: {}, currency, source: tp.adapter.name, error: 'Calendar unavailable' });
+  }
+});
+
+/** Popular destinations from an origin with cached "from" prices. */
+publicRoutes.get('/popular', async (c) => {
+  const app = c.get('app');
+  const p = z.object({ origin: iata, currency: z.string().regex(/^[A-Z]{3}$/).default('SAR') }).safeParse(c.req.query());
+  if (!p.success) return c.json({ error: 'origin (IATA) is required' }, 400);
+  const key = `pop:${p.data.origin}:${p.data.currency}`;
+  const cached = await app.cache.get(key);
+  if (cached) { c.header('cache-control', 'public, max-age=1800'); return c.json(JSON.parse(cached)); }
+  const tp = await travelpayoutsAdapter(app);
+  if (!tp) return c.json({ directions: [] });
+  try {
+    const directions = (await tp.adapter.popularDirections(tp.ctx, p.data.origin, p.data.currency)).slice(0, 24);
+    const body = { directions, currency: p.data.currency };
+    app.defer(app.cache.put(key, JSON.stringify(body), 6 * 3600));
+    return c.json(body);
+  } catch {
+    return c.json({ directions: [] });
+  }
+});
+
+/** Cheapest cached fares for a route (SEO landing pages, pre-rendered at build time). */
+publicRoutes.get('/route/:origin/:destination', async (c) => {
+  const app = c.get('app');
+  const o = iata.safeParse(c.req.param('origin'));
+  const d = iata.safeParse(c.req.param('destination'));
+  if (!o.success || !d.success) return c.json({ error: 'Invalid route' }, 400);
+  const currency = /^[A-Z]{3}$/.test(c.req.query('currency') || '') ? c.req.query('currency')! : 'SAR';
+  const key = `route:${o.data}:${d.data}:${currency}`;
+  const cached = await app.cache.get(key);
+  if (cached) return c.json(JSON.parse(cached));
+  const tp = await travelpayoutsAdapter(app);
+  if (!tp) return c.json({ months: [], currency });
+  const months: { month: string; price: number | null }[] = [];
+  for (let i = 0; i < 3; i++) {
+    const dt = new Date(); dt.setUTCDate(1); dt.setUTCMonth(dt.getUTCMonth() + i);
+    const m = dt.toISOString().slice(0, 7);
+    try {
+      const days = await tp.adapter.calendar(tp.ctx, o.data, d.data, m, currency);
+      const prices = Object.values(days).map((x) => x.price);
+      months.push({ month: m, price: prices.length ? Math.min(...prices) : null });
+    } catch { months.push({ month: m, price: null }); }
+  }
+  const body = { months, currency };
+  app.defer(app.cache.put(key, JSON.stringify(body), 6 * 3600));
+  return c.json(body);
+});
+
+/** Public CMS content (banners, deals, routes, contacts, translations, widgets, seo). */
+publicRoutes.get('/content', async (c) => {
+  const app = c.get('app');
+  const all = await getAllContent(app.db);
+  c.header('cache-control', 'public, max-age=120');
+  return c.json(all);
+});
+
+/**
+ * Outbound click: build the affiliate deep link server-side, log the click with a unique sub-ID, redirect.
+ * GET /api/go/:searchId/:offerId
+ */
+publicRoutes.get('/go/:searchId/:offerId', async (c) => {
+  const app = c.get('app');
+  const site = app.env.PUBLIC_SITE_URL || '/';
+  const fail = async (connectorId: string, error: string, extra: Record<string, unknown> = {}) => {
+    await app.db.run('INSERT INTO clicks(id,sub_id,search_id,connector_id,offer_id,status,error,ip_hash,user_agent,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+      shortId('c'), shortId('gl'), c.req.param('searchId').slice(0, 40), connectorId, c.req.param('offerId').slice(0, 60), 'failed', error.slice(0, 500), await hashIp(clientIp(c), app.env.IP_HASH_SALT), (c.req.header('user-agent') || '').slice(0, 200), now());
+    void extra;
+    return c.redirect(`${site.replace(/\/$/, '')}/redirect-error/?reason=${encodeURIComponent(error.slice(0, 80))}`, 302);
+  };
+  if (!(await limitPublic(app, c, 'go', 60))) return c.text('Too many requests', 429);
+  const searchId = c.req.param('searchId');
+  const offerId = c.req.param('offerId');
+  if (!/^[a-z0-9]{4,40}$/i.test(searchId) || !/^[a-z0-9]{4,60}$/i.test(offerId)) return fail('unknown', 'Invalid link');
+  const stored = await loadStoredOffer(app, searchId, offerId);
+  if (!stored) return fail('unknown', 'This price has expired, please search again');
+  const row = await getConnector(app.db, stored.offer.provider_id);
+  if (!row || !row.enabled) return fail(stored.offer.provider_id, 'Partner is no longer available');
+  const adapter = buildAdapter(row);
+  const secrets = await loadSecrets(app, row.id);
+  const ctx = makeContext(app, adapter, secrets);
+  const clickId = shortId('c');
+  const subId = shortId('gl');
+  let url: string;
+  try {
+    url = await adapter.buildDeepLink(stored.offer, { subId, clickId, query: stored.query }, ctx);
+    const host = new URL(url).hostname;
+    const allowed = adapter.allowedRedirectHosts();
+    if (new URL(url).protocol !== 'https:' || (allowed.length && !allowed.some((h) => host === h || host.endsWith('.' + h)))) throw new Error(`Redirect host ${host} not allowed`);
+  } catch (e) {
+    if (ctx.exchanges.length) app.defer(writeProviderLogs(app, searchId, ctx.exchanges.map((x) => ({ ...x, connector_id: row.id }))));
+    return fail(row.id, (e as Error).message);
+  }
+  const o = stored.offer;
+  const q = stored.query;
+  await app.db.run('INSERT INTO clicks(id,sub_id,search_id,connector_id,offer_id,category,route,price,currency,display_price,display_currency,target_host,status,ip_hash,user_agent,country,locale,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    clickId, subId, searchId, row.id, offerId, o.category, q.category === 'flights' ? `${q.origin}-${q.destination}` : (q.destination || q.location || null), o.price, o.currency, o.display_price ?? null, o.display_currency ?? null,
+    new URL(url).hostname, 'redirected', await hashIp(clientIp(c), app.env.IP_HASH_SALT), (c.req.header('user-agent') || '').slice(0, 200), (c.req.header('cf-ipcountry') || '').slice(0, 2) || null, q.locale, now());
+  if (ctx.exchanges.length) app.defer(writeProviderLogs(app, searchId, ctx.exchanges.map((x) => ({ ...x, connector_id: row.id }))));
+  c.header('cache-control', 'no-store');
+  c.header('referrer-policy', 'no-referrer-when-downgrade');
+  return c.redirect(url, 302);
+});
+
+/**
+ * Conversion / commission postback: GET or POST /api/postback/:connectorId/:token
+ * Parameter names are configured per connector (Admin → Connector → Postback).
+ */
+async function handlePostback(c: any) {
+  const app: AppContext = c.get('app');
+  const row = await getConnector(app.db, c.req.param('connectorId'));
+  if (!row || !timingSafeEqual(row.postback_token, c.req.param('token') || '')) return c.json({ error: 'Not found' }, 404);
+  const cfg = postbackConfig(row);
+  if (!cfg.enabled) return c.json({ error: 'Postbacks are disabled for this connector' }, 403);
+  if (!(await rateLimitAllow(app, `pb:${row.id}`, 600, 60))) return c.json({ error: 'Too many requests' }, 429);
+  const params: Record<string, string> = { ...c.req.query() };
+  if (c.req.method === 'POST') {
+    const ct = c.req.header('content-type') || '';
+    try {
+      if (ct.includes('json')) Object.assign(params, Object.fromEntries(Object.entries(await c.req.json()).map(([k, v]) => [k, String(v)])));
+      else Object.assign(params, Object.fromEntries(Object.entries(await c.req.parseBody()).map(([k, v]) => [k, String(v)])));
+    } catch { return c.json({ error: 'Invalid body' }, 400); }
+  }
+  const pick = (name: string) => (params[name] ?? '').toString().slice(0, 200);
+  let subId = pick(cfg.params.subId);
+  if (subId.includes('.')) subId = subId.split('.').pop()!; // "marker.subid" convention
+  const externalId = pick(cfg.params.orderId) || `${subId}:${Date.now()}`;
+  const num = (s: string) => { const n = Number(s.replace(/[^0-9.\-]/g, '')); return s && isFinite(n) ? n : null; };
+  const rawStatus = pick(cfg.params.status).toLowerCase();
+  const status = cfg.statusMap[rawStatus] ?? (['paid', 'confirmed', 'approved', 'success'].includes(rawStatus) ? 'confirmed' : ['cancelled', 'canceled', 'rejected', 'declined'].includes(rawStatus) ? 'cancelled' : 'pending');
+  const click = subId ? await app.db.first<{ id: string }>('SELECT id FROM clicks WHERE sub_id=?', subId) : null;
+  const t = now();
+  await app.db.run(`INSERT INTO conversions(id,connector_id,click_id,sub_id,external_id,amount,commission,currency,status,raw,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(connector_id,external_id) DO UPDATE SET status=excluded.status, amount=COALESCE(excluded.amount,amount), commission=COALESCE(excluded.commission,commission), raw=excluded.raw, updated_at=excluded.updated_at`,
+    shortId('v'), row.id, click?.id ?? null, subId || null, externalId, num(pick(cfg.params.amount)), num(pick(cfg.params.commission)), (pick(cfg.params.currency) || '').toUpperCase().slice(0, 3) || null, status, JSON.stringify(params).slice(0, 4000), t, t);
+  return c.json({ ok: true, matched_click: !!click });
+}
+publicRoutes.get('/postback/:connectorId/:token', handlePostback);
+publicRoutes.post('/postback/:connectorId/:token', handlePostback);

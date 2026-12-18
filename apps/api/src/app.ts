@@ -1,0 +1,82 @@
+/** Runtime-independent Hono application. */
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import type { AppContext } from './platform';
+import { publicRoutes } from './routes-public';
+import { adminRoutes, runHealthCheck } from './routes-admin';
+import { BuiltinTravelpayoutsSchema, createConnector, getSettings, listConnectors, now } from './repo';
+
+type HEnv = { Variables: { app: AppContext } };
+
+let seeded = false;
+/** Make sure the built-in Travelpayouts connector exists (disabled until a token + marker are saved). */
+export async function ensureSeed(app: AppContext) {
+  if (seeded) return;
+  const rows = await listConnectors(app.db);
+  if (!rows.some((r) => r.kind === 'builtin' && r.builtin === 'travelpayouts')) {
+    await createConnector(app.db, { id: 'tp_main', kind: 'builtin', builtin: 'travelpayouts', definition: BuiltinTravelpayoutsSchema.parse({}), enabled: false, note: 'seeded built-in adapter' });
+  }
+  seeded = true;
+}
+
+export function createApp(getApp: (c: any) => AppContext) {
+  const app = new Hono<HEnv>();
+
+  app.use('*', async (c, next) => {
+    const ctx = getApp(c);
+    c.set('app', ctx);
+    await ensureSeed(ctx);
+    await next();
+    c.header('x-content-type-options', 'nosniff');
+    c.header('x-frame-options', 'DENY');
+    c.header('referrer-policy', c.res.headers.get('referrer-policy') || 'strict-origin-when-cross-origin');
+    c.header('strict-transport-security', 'max-age=31536000; includeSubDomains');
+    c.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'");
+  });
+
+  // Cross-origin access only for explicitly configured site origins (same-origin via the Pages proxy needs none).
+  app.use('/api/*', async (c, next) => {
+    const env = c.get('app').env;
+    const origins = (env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+    if (!origins.length) return next();
+    return cors({ origin: origins, credentials: true, allowHeaders: ['content-type', 'x-csrf-token'], allowMethods: ['GET', 'POST', 'PUT', 'DELETE'], maxAge: 600 })(c, next);
+  });
+
+  app.get('/api/health', (c) => c.json({ ok: true, time: new Date().toISOString() }));
+  app.route('/api', publicRoutes);
+  app.route('/api/admin', adminRoutes);
+
+  app.notFound((c) => c.json({ error: 'Not found' }, 404));
+  app.onError((err, c) => {
+    console.error('Unhandled error', err);
+    return c.json({ error: 'Internal error' }, 500);
+  });
+  return app;
+}
+
+/** Cron: health checks, health status from recent traffic, and pruning. */
+export async function scheduled(app: AppContext) {
+  await ensureSeed(app);
+  const settings = await getSettings(app.db);
+  const since = now() - 30 * 60_000;
+  const stats = await app.db.all<{ connector_id: string; calls: number; errors: number; avg_ms: number }>(
+    'SELECT connector_id, COUNT(*) AS calls, SUM(CASE WHEN error IS NOT NULL OR status>=400 THEN 1 ELSE 0 END) AS errors, AVG(duration_ms) AS avg_ms FROM provider_logs WHERE created_at>? GROUP BY connector_id', since);
+  for (const row of await listConnectors(app.db)) {
+    if (!row.enabled) continue;
+    const s = stats.find((x) => x.connector_id === row.id);
+    if (s && s.calls >= 5) {
+      const rate = s.errors / s.calls;
+      const status = rate > 0.5 ? 'down' : rate > 0.1 || s.avg_ms > 5000 ? 'degraded' : 'healthy';
+      await app.db.run('UPDATE connectors SET health_status=?, health_message=?, health_checked_at=? WHERE id=?', status, `${s.calls} calls, ${Math.round(rate * 100)}% errors, avg ${Math.round(s.avg_ms)} ms (last 30 min)`, now(), row.id);
+    } else {
+      try { await runHealthCheck(app, row); } catch (e) { console.error('health check failed', row.id, e); }
+    }
+  }
+  const cutoff = now() - settings.logRetentionDays * 86400_000;
+  await app.db.batch([
+    { sql: 'DELETE FROM provider_logs WHERE created_at<?', params: [cutoff] },
+    { sql: 'DELETE FROM search_results WHERE expires_at<?', params: [now()] },
+    { sql: 'DELETE FROM rate_counters WHERE expires_at<?', params: [now()] },
+    { sql: 'DELETE FROM sessions WHERE expires_at<?', params: [now()] },
+  ]);
+}

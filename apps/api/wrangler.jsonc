@@ -1,0 +1,24 @@
+{
+  // GraceLink API — Cloudflare Worker
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "gracelink-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "d1_databases": [
+    // create with: npx wrangler d1 create gracelink   → paste the database_id here
+    { "binding": "DB", "database_name": "gracelink", "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID", "migrations_dir": "migrations" }
+  ],
+  // Public endpoint rate limiting (Workers Rate Limiting binding)
+  "ratelimits": [
+    { "name": "RL_PUBLIC", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }
+  ],
+  "triggers": { "crons": ["*/15 * * * *"] },
+  "vars": {
+    "ENVIRONMENT": "production",
+    "PUBLIC_SITE_URL": "https://gracelinktravel.com",
+    "ALLOWED_ORIGINS": ""
+  }
+  // Secrets (never in this file): wrangler secret put ENCRYPTION_KEY | SETUP_TOKEN | IP_HASH_SALT
+}
