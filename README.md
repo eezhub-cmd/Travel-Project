@@ -1,0 +1,170 @@
+# GraceLink Travel & Tourism: travel metasearch
+
+Travellers search flights, hotels and other travel products, compare prices from affiliate partners, and are redirected to the partner to book. GraceLink earns commission through affiliate tracking. Partners are connected from the admin panel without code changes or redeploys; Travelpayouts (Aviasales) is built in.
+
+```
+apps/web       Public site (Astro, static) + admin panel (Preact SPA at /admin) → Cloudflare Pages
+apps/api       Backend (Hono on a Cloudflare Worker) + D1 database          → Cloudflare Workers
+packages/core  Shared engine: normalized schema, templates, JSONPath/XPath mapping,
+               SSRF-safe HTTP, auth (API key/Bearer/Basic/OAuth2/HMAC), generic connector,
+               Travelpayouts adapter, merge/de-dupe/sort
+examples/      Connector export files used in the guide below
+```
+
+See [REPORT.md](REPORT.md) for the stack decision, the normalized schema, Travelpayouts findings, placeholders and recommended next partners.
+
+## How it fits together
+
+```
+Browser ──► Cloudflare Pages (static pages + /admin)
+              └─ /api/*  Pages Function ──(service binding, same origin)──► Worker "gracelink-api"
+                                                                              ├─ D1 (connectors, encrypted secrets, clicks, conversions, logs, CMS)
+                                                                              ├─ Cache API (search + provider caches)
+                                                                              └─ partner APIs (parallel, rate-limited, time-boxed)
+```
+
+- `POST /api/search` calls every enabled connector for the category in parallel, skips the ones that are slow, failing or rate-limited, converts currencies, merges duplicates (keeping the cheapest and listing the others as alternatives), caches the merged result and stores it for 6 hours so redirects can be rebuilt on the server.
+- `GET /api/go/:searchId/:offerId` builds the partner deep link on the server with a fresh sub-ID, checks the host against the connector's allow-list, logs the click and answers with a 302. Failed redirects are logged and sent to `/redirect-error/`.
+- `GET|POST /api/postback/:connectorId/:token` receives conversion and commission postbacks and matches them to clicks by sub-ID.
+- A cron trigger every 15 minutes updates connector health and prunes old logs.
+
+## Local development
+
+Requirements: Node 22+ (the dev server uses the built-in `node:sqlite`).
+
+```bash
+npm install
+cp apps/api/.dev.vars.example apps/api/.dev.vars
+# put a key in ENCRYPTION_KEY:  openssl rand -base64 32
+# set DEV_ALLOW_PRIVATE_NETWORK=true if you want to try the local mock partner
+
+npm run dev:api        # API on http://localhost:8787 (Node + SQLite file apps/api/dev.sqlite)
+npm run dev:web        # site on http://localhost:4321, /api proxied to :8787
+npm run mock --workspace apps/api   # optional: fake hotel partner on :8790 (needs X-Api-Key: demo-key)
+```
+
+Open http://localhost:4321/admin/, enter the `SETUP_TOKEN` from `.dev.vars`, and create the super admin.
+
+To run the real Workers runtime locally instead: `npm run db:migrate:local --workspace apps/api` then `npm run dev:worker --workspace apps/api`.
+
+Checks:
+
+```bash
+npm test               # 37 tests: engine, mapping, SSRF, auth, Travelpayouts adapter, API end to end
+npm run typecheck
+npm run build:web
+```
+
+## Configuration
+
+### Backend Worker (`apps/api/wrangler.jsonc`)
+
+Non-secret variables (`vars`):
+
+| Variable | Example | Purpose |
+|---|---|---|
+| `ENVIRONMENT` | `production` | `development` relaxes cookie names for localhost only |
+| `PUBLIC_SITE_URL` | `https://gracelinktravel.com` | Origin of the public site: used in postback URLs, redirect-error links and the admin Origin check. **Set your real domain.** |
+| `ALLOWED_ORIGINS` | *(empty)* | Comma-separated extra origins allowed for CORS. Leave empty when the site calls the API through the Pages proxy (recommended). |
+
+Secrets (set with `wrangler secret put`, never in files):
+
+| Secret | Purpose |
+|---|---|
+| `ENCRYPTION_KEY` | 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts partner keys and tokens at rest (AES-256-GCM). Keep a backup: secrets saved with it cannot be read without it. |
+| `SETUP_TOKEN` | One-time token required to create the first super admin. |
+| `IP_HASH_SALT` | Salt for hashing IP addresses in logs (no raw IPs are stored). |
+
+Bindings: D1 database `DB`, Rate Limiting `RL_PUBLIC` (60 requests/minute per IP on public endpoints, on top of the admin-configurable per-minute search limit), cron `*/15 * * * *`.
+
+Partner credentials are **not** environment variables. They are entered in the admin panel, encrypted, shown masked, and never sent to the browser.
+
+### Site (`apps/web`)
+
+Build-time variables (Cloudflare Pages → Settings → Variables, or your shell):
+
+| Variable | Example | Purpose |
+|---|---|---|
+| `SITE_URL` | `https://gracelinktravel.com` | Canonical URLs, sitemap, hreflang |
+| `API_BUILD_URL` | `https://gracelink-api.<account>.workers.dev` | Where the build reads CMS content, popular routes and cached prices for pre-rendered pages. Without it the build uses the default content in `packages/core/src/content-defaults.ts`. |
+| `PUBLIC_API_BASE` | *(empty)* | Only if the browser must call the API on another origin. Leave empty to use the same-origin `/api` proxy. |
+| `API_DEV_URL` | `http://localhost:8787` | Local dev proxy target |
+
+## Deployment
+
+### 1. Backend: Cloudflare Worker + D1
+
+```bash
+cd apps/api
+npx wrangler login
+npx wrangler d1 create gracelink            # copy the database_id into wrangler.jsonc
+npm run db:migrate:remote
+npx wrangler secret put ENCRYPTION_KEY      # openssl rand -base64 32
+npx wrangler secret put SETUP_TOKEN         # a long random string
+npx wrangler secret put IP_HASH_SALT        # another random string
+# edit "vars" in wrangler.jsonc: PUBLIC_SITE_URL = your site origin
+npm run deploy
+```
+
+### 2. Site: Cloudflare Pages
+
+The site is static. `/api/*` is served by the Pages Function in `apps/web/functions/api/[[path]].ts`, which forwards to the Worker through a **service binding** named `API` (declared in `apps/web/wrangler.toml`). Same origin means the admin session cookie can be `SameSite=Strict` and no CORS is needed.
+
+Direct upload (simplest):
+
+```bash
+npm install
+SITE_URL=https://gracelinktravel.com API_BUILD_URL=https://gracelink-api.<account>.workers.dev npm run build:web
+cd apps/web && npx wrangler pages deploy dist --project-name gracelink-web
+```
+
+Git integration (needed for the admin "Rebuild site" button, because Pages deploy hooks only exist for Git-connected projects):
+
+- Root directory: `apps/web`
+- Build command: `cd ../.. && npm ci && npm run build:web`
+- Build output directory: `dist`
+- Variables: `SITE_URL`, `API_BUILD_URL`, and `NODE_VERSION=22`
+- Service binding: Settings → Bindings → Service binding `API` → `gracelink-api` (or keep it in `wrangler.toml`)
+- Then create a deploy hook (Settings → Builds → Deploy hooks) and paste it in **Admin → Settings → Site rebuild**.
+
+Add your custom domain to the Pages project, open `https://<domain>/admin/`, enter `SETUP_TOKEN` and create the super admin.
+
+### 3. First configuration in the admin panel
+
+1. **API connectors → Aviasales (Travelpayouts)**: enter your Partner ID (marker), save the API token, run **Test request**, then switch it on.
+2. **Settings**: check currencies and replace the placeholder exchange rates (only SAR/USD is a real peg).
+3. **Content**: review contacts, deals, popular routes, destinations, add Travelpayouts widget script URLs if you want widgets, then **Rebuild site**.
+4. **Users & audit**: add managers (manage connectors, content, settings) and viewers (read-only).
+
+## Adding a new API from the admin panel (no code, no redeploy)
+
+This walks through `examples/connectors/example-hotels-rest.json`, an **illustrative** hotel partner (`example-hotels.com` is not a real partner). Replace every URL, path and field with the values from your partner's documentation.
+
+You can either **Import JSON** on the connectors page and adjust it, or build it in the wizard with **+ New connector**:
+
+1. **Basics**: Name `Example Hotels`, category `hotels`, protocol `REST`, environment `sandbox`. Sandbox base URL `https://sandbox.example-hotels.com`, live base URL `https://api.example-hotels.com`. Add a global header `Accept-Language: {locale}`. Click **Create connector** (the connector must exist before secrets can be stored).
+2. **Auth & secrets**: Add **API key**: in `header`, name `X-Api-Key`, secret `api_key`. Add **HMAC / signature**: mode `hash`, `sha256`, hex, header `X-Signature`, string to sign `{secret:api_key}{secret:api_secret}{timestamp}`. Type the values of `api_key` and `api_secret` and click **Save secret** for each. They are encrypted and from then on only shown as `••••last4`.
+   OAuth2 client credentials (token URL, client ID and secret) are also available here; tokens are cached and refreshed automatically, including after a 401.
+3. **Request**: `GET /v1/hotels/search` with query parameters `city={location}`, `checkin={check_in}`, `checkout={check_out}`, `adults={adults}`, `rooms={rooms}`, `currency={currency}`, `page={page}`, `page_size={page_size}`. Pagination: type `page`, page size 50, max pages 2. Variables can be copied from the chips, and filters such as `{depart_date|date:DD/MM/YYYY}` or `{currency|lower}` reformat values. For an async API, enable **polling** (search-ID path, poll path with `{search_id}`, interval, completion field). For GraphQL choose body type GraphQL and write the query document plus a variables template; for SOAP choose XML and write the envelope (values are XML-escaped automatically).
+4. **Test & map**: set a sample search and click **Test request**. The raw (secret-masked) response appears on the left and the mapped offers on the right.
+   - Click **use as results list** on the array of hotels → the results path becomes `$.data.hotels`.
+   - Click ◎ next to a GraceLink field (for example *Total price*), then click the value in the response (`rate.total`). The path is filled in relative to the item and the wizard moves to the next unmapped field. The mapped table and the **Sample value** column update instantly as you edit.
+   - Add transforms where needed: `upper` on currency, `number` on stars, `scale_5_to_10` on a 0–5 review score. Use `$$` to read a value outside the item (for example a currency given once per response). XML responses use XPath the same way (`//Hotel`, `Rate/@amount`).
+5. **Deep link**: template `https://www.example-hotels.com/book/{deeplink}?aid={affiliate_id}&label={sub_id}&lang={locale}`, affiliate ID from your partner account, allowed hosts `example-hotels.com`. `{sub_id}` is required: it is the per-click ID that later matches commission to the click. The test shows a sample link.
+6. **Limits & postback**: rate limit 60 per 60 s, timeout 6000 ms, 1 retry, cache 900 s, priority 50, currencies `SAR, GBP, USD`. Enable postbacks, set the parameter names the partner sends (`label`, `booking_id`, `booking_value`, `commission`, `currency`, `status`) and map their statuses (`booked→pending`, `stayed→confirmed`, `cancelled→cancelled`). Give the partner the postback URL shown here.
+7. Click **Save new version**, then switch the connector **on** (on the connector page or the list). Hotel searches on the site now include it, with no deploy.
+
+Later: every save is a new version (**Versions** tab: download any version or roll back), **Export** gives a JSON file you can import elsewhere, **Health check** runs the health endpoint (or a sample search), and **Logs** shows every request and response with secrets masked.
+
+### Template variables
+
+Search: `origin destination depart_date return_date adults children infants passengers cabin currency locale country rooms check_in check_out location trip_type one_way nights`
+Runtime: `timestamp timestamp_ms nonce uuid page page_size offset cursor search_id marker affiliate_id request_method request_path request_body`, plus `{secret:name}` for stored secrets.
+Deep links additionally: `deeplink provider_offer_id sub_id click_id price airline flight_number depart_at hotel_name title` and any extra affiliate parameter you define.
+
+## Security summary
+
+- Admin: PBKDF2 password hashing, `__Host-` session cookie (HttpOnly, Secure, SameSite=Strict, 8 h, 2 h idle), CSRF token header plus Origin check, login rate limiting and account lock-out, roles (super admin / manager / viewer), audit log of every change to connectors, secrets, content, settings and users.
+- Secrets: AES-256-GCM at rest, bound to connector and secret name, write-only in the UI, masked in every log and test response.
+- Universal connector: HTTPS only, standard ports, no credentials or IP literals in URLs, private/loopback/link-local/internal ranges blocked (also after DNS resolution and on every redirect), response size cap, timeouts, template and mapping validation, XML DOCTYPE/entity rejection, deep-link host allow-list.
+- Public API: input validation (zod), per-IP rate limiting, request body limits, security headers and CSP.

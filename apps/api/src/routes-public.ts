@@ -51,7 +51,8 @@ function clientIp(c: { req: { header(n: string): string | undefined } }): string
 
 async function limitPublic(app: AppContext, c: any, bucket: string, perMinute: number): Promise<boolean> {
   const ip = clientIp(c);
-  if (app.env.RL_PUBLIC) return (await app.env.RL_PUBLIC.limit({ key: `${bucket}:${ip}` })).success;
+  // edge limiter (fixed 60/min, cheap) first, then the admin-configurable per-minute limit
+  if (app.env.RL_PUBLIC && !(await app.env.RL_PUBLIC.limit({ key: `${bucket}:${ip}` })).success) return false;
   return rateLimitAllow(app, `pub:${bucket}:${await hashIp(ip, app.env.IP_HASH_SALT)}`, perMinute, 60);
 }
 
