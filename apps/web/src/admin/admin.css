@@ -31,7 +31,7 @@ td.trunc { display: table-cell; }
 .shell { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
 .side { background: var(--brand); color: #dfe4f5; padding: 1rem .8rem; display: flex; flex-direction: column; gap: 1rem; position: sticky; top: 0; height: 100vh; }
 .brand-a { font-weight: 700; font-size: 1.1rem; color: #fff; display: flex; gap: .5rem; align-items: center; letter-spacing: .02em; }
-.brand-a span { color: var(--gold); }
+.brand-a img { width: 184px; height: auto; }
 .side nav { display: flex; flex-direction: column; gap: 2px; }
 .side nav a { color: #dfe4f5; text-decoration: none; padding: .55rem .7rem; border-radius: 8px; display: flex; gap: .55rem; }
 .side nav a:hover { background: rgba(255,255,255,.07); }
@@ -53,7 +53,8 @@ td.trunc { display: table-cell; }
 /* login */
 .login { min-height: 100vh; display: grid; place-items: center; padding: 1rem; background: radial-gradient(1200px 600px at 20% -10%, #24306a, #0e1735 60%, #070b1a); }
 .login .card { width: min(420px, 100%); display: flex; flex-direction: column; gap: .8rem; padding: 1.6rem; }
-.login .brand-a { color: var(--brand); }
+.login .brand-a { color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .2em; justify-content: center; margin-top: -.4rem; }
+.login-logo { align-self: center; width: 200px; height: auto; }
 .login > .muted { color: #cfd6ee; }
 
 /* cards & layout */

@@ -29,6 +29,7 @@ const apiBase = import.meta.env.PUBLIC_API_BASE || '/api';
 const year = new Date().getFullYear();
 const org = {
   '@context': 'https://schema.org', '@type': 'TravelAgency', name: contacts.brand, url: SITE,
+  logo: `${SITE}/brand/gracelink-logo.png`, image: `${SITE}/brand/gracelink-logo.png`,
   telephone: contacts.offices.flatMap((o: any) => o.phones)[0],
   contactPoint: contacts.offices.flatMap((o: any) => o.phones.map((p: string) => ({ '@type': 'ContactPoint', telephone: p, contactType: 'customer service', areaServed: o.id.toUpperCase() }))),
 };
@@ -53,7 +54,9 @@ const org = {
   <meta property="og:locale" content={locale === 'ar' ? 'ar_SA' : 'en_GB'} />
   <meta name="twitter:card" content="summary" />
   <meta name="theme-color" content="#0e1735" />
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/brand/favicon-32.png" type="image/png" sizes="32x32" />
+  <link rel="icon" href="/brand/favicon-192.png" type="image/png" sizes="192x192" />
+  <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
   <script type="application/ld+json" set:html={JSON.stringify(jsonLd ? [org, ...(Array.isArray(jsonLd) ? jsonLd : [jsonLd])] : org)} />
   <script is:inline define:vars={{ dict: clientDict, locale, apiBase }}>
     window.GL = { dict, locale, apiBase };
@@ -64,8 +67,7 @@ const org = {
   <header class:list={['site-header', { solid: solidHeader }]}>
     <div class="container bar">
       <a class="brand" href={localePath(locale, '/')} aria-label={contacts.brand}>
-        <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="none" stroke="#d9ad62" stroke-width="1.5"/><path d="M8 24c6-1 14-6 24-14-4 7-9 12-14 15l-2 6-2-5-6-2z" fill="#d9ad62"/></svg>
-        <span>GraceLink<small>{locale === 'ar' ? 'للسفر والسياحة' : 'Travel & Tourism'}</small></span>
+        <img class="brand-logo" src="/brand/gracelink-lockup-gold.webp" width="228" height="52" alt="GraceLink Travel &amp; Tourism" decoding="async" />
       </a>
       <nav class="nav" aria-label="Main">
         <a class="hide-sm" href={localePath(locale, '/') + '#deals'}>{t('nav.deals')}</a>
@@ -86,7 +88,7 @@ const org = {
     <div class="container">
       <div class="cols">
         <div>
-          <h3>{contacts.brand}</h3>
+          <p class="footer-logo"><img src="/brand/gracelink-logo-gold.webp" width="220" height="163" alt={contacts.brand} loading="lazy" decoding="async" /></p>
           <p>{t('hero.subtitle')}</p>
           <p><a href={localePath(locale, '/visa/')}>{t('nav.visa')} →</a></p>
         </div>

@@ -93,6 +93,16 @@ Build-time variables (Cloudflare Pages → Settings → Variables, or your shell
 | `PUBLIC_API_BASE` | *(empty)* | Only if the browser must call the API on another origin. Leave empty to use the same-origin `/api` proxy. |
 | `API_DEV_URL` | `http://localhost:8787` | Local dev proxy target |
 
+**Logo.** The GraceLink Travel & Tourism logo (English only, without the Arabic line) lives in `apps/web/public/brand/`. To change it, replace the files and keep their names and sizes:
+
+| File | Used for |
+|---|---|
+| `gracelink-lockup-gold.webp` | Site header and admin sidebar (gold, horizontal, on dark) |
+| `gracelink-logo-gold.webp` | Site footer (gold, stacked, on dark) |
+| `gracelink-logo.webp` | Admin sign-in (blue and gold, on white) |
+| `gracelink-logo.png` | Logo for search engines (structured data) |
+| `favicon-32.png`, `favicon-192.png`, `apple-touch-icon.png` | Browser tab and home-screen icons |
+
 ## Deployment
 
 ### 1. Backend: Cloudflare Worker + D1

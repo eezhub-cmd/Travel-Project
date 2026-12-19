@@ -41,7 +41,8 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
   return (
     <div class="login">
       <form class="card" onSubmit={submit}>
-        <div class="brand-a"><span>✈</span> GraceLink Admin</div>
+        <img class="login-logo" src="/brand/gracelink-logo.webp" width="200" height="149" alt="GraceLink Travel & Tourism" />
+        <div class="brand-a">Admin</div>
         <h1>{needsSetup ? 'Create the super admin' : 'Sign in'}</h1>
         {needsSetup && <p class="muted">First run. Enter the SETUP_TOKEN configured on the backend (wrangler secret).</p>}
         {needsSetup && <Field label="Setup token"><Text type="password" value={setupToken} onInput={setSetupToken} /></Field>}
@@ -93,7 +94,7 @@ export default function App() {
   return (
     <div class="shell">
       <aside class="side">
-        <div class="brand-a"><span>✈</span> GraceLink</div>
+        <div class="brand-a"><img src="/brand/gracelink-lockup-gold.webp" width="184" height="42" alt="GraceLink Travel & Tourism" /></div>
         <nav>
           {NAV.filter((n) => !n.min || can(user, n.min)).map((n) => (
             <a href={'#' + n.path} class={'/' + section === n.path || (n.path === '/dashboard' && !section) ? 'on' : ''}><span aria-hidden="true">{n.icon}</span> {n.label}</a>
