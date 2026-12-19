@@ -19,6 +19,28 @@
     "ENVIRONMENT": "production",
     "PUBLIC_SITE_URL": "https://gracelinktravel.com",
     "ALLOWED_ORIGINS": ""
-  }
+  },
   // Secrets (never in this file): wrangler secret put ENCRYPTION_KEY | SETUP_TOKEN | IP_HASH_SALT
+
+  // Test server: npx wrangler deploy --env staging  → Worker "gracelink-api-staging" with its own database.
+  // Bindings, vars and crons are not inherited by environments, so each is repeated here.
+  // Secrets are set per environment: wrangler secret put ENCRYPTION_KEY --env staging (same for the others).
+  "env": {
+    "staging": {
+      "name": "gracelink-api-staging",
+      "d1_databases": [
+        { "binding": "DB", "database_name": "gracelink-staging", "database_id": "51c66ab6-6910-4687-a4a1-a194ec9f0eab", "migrations_dir": "migrations" }
+      ],
+      "ratelimits": [
+        { "name": "RL_PUBLIC", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } }
+      ],
+      "triggers": { "crons": ["*/15 * * * *"] },
+      "vars": {
+        "ENVIRONMENT": "staging",
+        // the test site (Pages preview of the branch below); change it if you test from another branch
+        "PUBLIC_SITE_URL": "https://claude-gracious-feynman-8ixz.gracelink-web.pages.dev",
+        "ALLOWED_ORIGINS": ""
+      }
+    }
+  }
 }
