@@ -69,6 +69,7 @@ const org = {
       </a>
       <nav class="nav" aria-label="Main">
         <a class="hide-sm" href={localePath(locale, '/') + '#deals'}>{t('nav.deals')}</a>
+        <a class="hide-sm" href={localePath(locale, '/visa/')}>{t('nav.visa')}</a>
         <a class="hide-sm" href="#contact">{t('nav.contact')}</a>
         <label class="sr-only" for="currency-select">{t('currency.label')}</label>
         <select id="currency-select" data-currency-select aria-label={t('currency.label')}>
@@ -87,6 +88,7 @@ const org = {
         <div>
           <h3>{contacts.brand}</h3>
           <p>{t('hero.subtitle')}</p>
+          <p><a href={localePath(locale, '/visa/')}>{t('nav.visa')} →</a></p>
         </div>
         {contacts.offices.map((o: any) => (
           <div>

@@ -68,6 +68,11 @@ What was tested: autocomplete against the live service; the cached-price adapter
 | Airline logos from `pics.avs.io` | results page | Commonly used Aviasales logo CDN; not formally documented |
 | `example-hotels.com` connector | `examples/connectors/` | Illustrative only; not a real partner |
 | WhatsApp number for GraceLink fares | Admin → GraceLink fares | Defaults to the contact WhatsApp number; set the number your booking team uses |
+| LiteAPI API key, white-label domain, margin | Admin → API connectors (import `examples/connectors/liteapi-hotels.json`) | Key into `api_key`; replace `whitelabel.example.com` in the deep link and allowed hosts; margin is set in LiteAPI's dashboard |
+| LiteAPI postback | connector postback (off) | LiteAPI's docs show no webhook; parameter names are placeholders |
+| WhatsApp number for visa requests | Admin → Visa services | Defaults to the contact WhatsApp number |
+| Visa fees | Admin → Visa services → Services | None built in; add a price note per service if you want |
+| Muqeem API | not connected | Needs an Elm/Rabet contract; documentation is behind an Elm login |
 | Contact emails and office addresses | Admin → Content → Contacts | Empty; phone numbers are filled in |
 | Destination images and copy | Admin → Content | Short default texts; add your own images |
 | Commission reporting | Dashboard | Summed as reported by partners; mixed currencies are not converted |
@@ -78,13 +83,15 @@ What was tested: autocomplete against the live service; the cached-price adapter
 - Cached Travelpayouts prices have no arrival times (time zones differ), so arrival is not shown for them.
 - Multi-city with cached data searches each leg separately and shows legs as tabs; partners that support true multi-city can be connected as generic connectors.
 - GraceLink fares (booked over WhatsApp) are shown as entered by the team, with no availability check, and a request is logged when the traveller presses the button, whether or not they then send the WhatsApp message. Own fares are kept separate from partner offers when results are merged, so the traveller always sees both.
+- **LiteAPI hotels** (example connector): unverified until a sandbox test: whether `iataCode` accepts city codes (`LON`) or only airports, and whether `guestNationality` is required (the docs disagree; the connector sends it). The hotel form does not ask for children's ages, so children are not sent. Bookings and margin do not arrive by postback (no webhook documented); they can be matched by the `CLICK_ID` custom tag in LiteAPI's booking list.
+- **KSA visa services**: requests go to the team on WhatsApp; nothing calls Muqeem. Muqeem's API (sold by Elm, also through Rabet) covers passport operations for residents under the subscribing establishment's own sponsorship (issue, extend, cancel or reprint exit/re-entry visas, final exit, iqama services). No public inquiry endpoint was found, so the site cannot look up an arbitrary customer's visa; it links to the public Visa Validity Portal (`https://vv.muqeem.sa/`). Only the last 4 digits of an iqama number are stored.
 - The public site is pre-rendered: CMS changes go live after **Rebuild site** (Pages deploy hook, Git integration). Prices refresh in the browser.
 
 ## 6. Recommended next referral partners
 
 These are suggestions to evaluate. Access rules, commission rates and API availability were **not** verified; check each program's current terms before integrating.
 
-1. **Hotels** (the biggest gap since Hotellook closed): Booking.com Affiliate Partner Programme, Agoda Partners (strong in the Gulf), and the Expedia Group affiliate program (Hotels.com / Expedia).
+1. **Hotels** (the biggest gap since Hotellook closed): **LiteAPI** is ready to import (`examples/connectors/liteapi-hotels.json`; sandbox key and white-label site needed). Also Booking.com Affiliate Partner Programme, Agoda Partners (strong in the Gulf), and the Expedia Group affiliate program (Hotels.com / Expedia).
 2. **More brands inside Travelpayouts**: the same account gives access to other travel programs (car rental, eSIM, tours and activities, transfers, insurance). Many have deep-link-only offers that fit the generic connector or simple CMS deals. Check the Travelpayouts program catalogue for current brands and terms.
 3. **Flights beyond Aviasales**: the Kiwi.com and Skyscanner partner programs, and Wego's affiliate program (MENA-focused). Their APIs usually require approval or minimum traffic.
 4. **Tours and transfers**: GetYourGuide and Klook affiliate programs; Kiwitaxi or similar airport-transfer partners.

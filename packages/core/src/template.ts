@@ -14,12 +14,15 @@ import type { SearchQuery } from './schema';
 export const QUERY_VARIABLES = [
   'origin', 'destination', 'depart_date', 'return_date', 'adults', 'children', 'infants', 'passengers',
   'cabin', 'currency', 'locale', 'country', 'rooms', 'check_in', 'check_out', 'location', 'trip_type',
-  'one_way', 'nights',
+  'one_way', 'nights', 'occupancies',
 ] as const;
+
+/** Variables whose value is JSON built by GraceLink itself, so they may be inserted raw into a JSON body. */
+export const JSON_VARIABLES = ['occupancies'] as const;
 
 export const RUNTIME_VARIABLES = ['timestamp', 'timestamp_ms', 'nonce', 'uuid', 'page', 'page_size', 'offset', 'cursor', 'search_id', 'marker', 'affiliate_id', 'request_method', 'request_path', 'request_body'] as const;
 
-export const FILTERS = ['upper', 'lower', 'urlencode', 'json', 'date', 'default', 'trim', 'int', 'base64'] as const;
+export const FILTERS = ['upper', 'lower', 'urlencode', 'json', 'date', 'default', 'trim', 'int', 'base64', 'raw'] as const;
 
 export type TemplateVars = Record<string, string | number | boolean | undefined | null>;
 
@@ -30,11 +33,12 @@ export interface TemplateToken {
   filters: { name: string; arg?: string }[];
 }
 
-const TOKEN_RE = /\{([a-zA-Z_][a-zA-Z0-9_.]*(?::[a-zA-Z0-9_]+)?(?:\|[a-zA-Z_]+(?::[^}|]*)?)*)\}/g;
+const TOKEN_RE = /\{([a-zA-Z_][a-zA-Z0-9_.]*(?::[a-zA-Z0-9_]+)?(?:\|[a-zA-Z_][a-zA-Z0-9_]*(?::[^}|]*)?)*)\}/g;
 
 export function parseTokens(template: string): TemplateToken[] {
   const out: TemplateToken[] = [];
-  for (const m of template.matchAll(TOKEN_RE)) out.push(parseToken(m[0], m[1]));
+  // a fresh regex: matchAll copies lastIndex, which a failed render could have left behind
+  for (const m of template.matchAll(new RegExp(TOKEN_RE.source, 'g'))) out.push(parseToken(m[0], m[1]));
   return out;
 }
 
@@ -73,6 +77,7 @@ export function validateTemplate(template: string, opts: ValidateOptions): strin
     for (const f of t.filters) {
       if (!(FILTERS as readonly string[]).includes(f.name)) errors.push(`Unknown filter "${f.name}" in ${t.raw}`);
       if (f.name === 'date' && !f.arg) errors.push(`date filter needs a format, e.g. {depart_date|date:YYYYMMDD}`);
+      if (f.name === 'raw' && !(JSON_VARIABLES as readonly string[]).includes(t.name)) errors.push(`The raw filter only works with ${JSON_VARIABLES.join(', ')} (in ${t.raw})`);
     }
   }
   return errors;
@@ -155,14 +160,20 @@ export function renderJson(template: string, vars: TemplateVars, secrets: Record
       continue;
     }
     if (ch === '{') {
-      TOKEN_RE.lastIndex = i;
-      const m = TOKEN_RE.exec(template);
+      const re = new RegExp(TOKEN_RE.source, 'g');
+      re.lastIndex = i;
+      const m = re.exec(template);
       if (m && m.index === i) {
         const t = parseToken(m[0], m[1]);
         const rawVal = lookup(vars, secrets, t);
         const val = applyFilters(rawVal, t.filters);
         if (inString) out += escapeValue(val, 'json-string');
         else if (t.filters.some((f) => f.name === 'json')) out += val;
+        else if (t.filters.some((f) => f.name === 'raw')) {
+          // only JSON that GraceLink builds itself; never traveller input
+          if (!(JSON_VARIABLES as readonly string[]).includes(t.name)) throw new TemplateError(`The raw filter only works with ${JSON_VARIABLES.join(', ')}`);
+          out += val || 'null';
+        }
         else if (typeof rawVal === 'number' || typeof rawVal === 'boolean' || (val !== '' && /^-?\d+(\.\d+)?$/.test(val) && t.filters.every((f) => f.name !== 'upper'))) out += val;
         else if (rawVal === undefined || rawVal === null || val === '') out += 'null';
         else out += JSON.stringify(val);
@@ -173,9 +184,18 @@ export function renderJson(template: string, vars: TemplateVars, secrets: Record
     out += ch;
     i++;
   }
-  TOKEN_RE.lastIndex = 0;
   JSON.parse(out); // throws if the template produced invalid JSON
   return out;
+}
+
+/**
+ * Guests per room as [{"adults":2},{"adults":1}]: adults spread as evenly as possible over the
+ * rooms. The hotel search form does not ask for children's ages, so children are not included.
+ */
+export function occupancies(q: SearchQuery): { adults: number }[] {
+  const adults = Math.max(1, q.adults || 1);
+  const rooms = Math.max(1, Math.min(q.rooms ?? 1, adults));
+  return Array.from({ length: rooms }, (_, i) => ({ adults: Math.floor(adults / rooms) + (i < adults % rooms ? 1 : 0) }));
 }
 
 /** Template variables derived from a search query. */
@@ -201,6 +221,7 @@ export function queryToVars(q: SearchQuery): TemplateVars {
     trip_type: q.tripType ?? (q.returnDate ? 'round' : 'oneway'),
     one_way: q.returnDate ? 'false' : 'true',
     nights,
+    occupancies: JSON.stringify(occupancies(q)),
   };
 }
 

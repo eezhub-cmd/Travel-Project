@@ -1,7 +1,8 @@
+import { DEFAULT_VISA_SERVICES } from './visa';
 /** Default CMS content (used until an admin saves their own, and as the build-time fallback for the site). */
-export const CONTENT_KEYS = ['banners', 'deals', 'popular_routes', 'landing_pages', 'destinations', 'contacts', 'translations', 'widgets', 'seo', 'own_booking', 'own_fares'] as const;
+export const CONTENT_KEYS = ['banners', 'deals', 'popular_routes', 'landing_pages', 'destinations', 'contacts', 'translations', 'widgets', 'seo', 'own_booking', 'own_fares', 'visa_setup'] as const;
 /** admin-only content: never served by the public /api/content endpoint or baked into the site */
-export const PRIVATE_CONTENT_KEYS = ['own_booking', 'own_fares'] as const;
+export const PRIVATE_CONTENT_KEYS = ['own_booking', 'own_fares', 'visa_setup'] as const;
 export type ContentKey = (typeof CONTENT_KEYS)[number];
 
 export type Localized = { en: string; ar: string };
@@ -44,5 +45,6 @@ export const DEFAULT_CONTENT: Record<ContentKey, any> = {
   // GraceLink's own bookings (WhatsApp hand-off), off until switched on in Admin → GraceLink fares
   own_booking: { enabled: false, whatsapp: '', rules: [] },
   own_fares: [],
+  visa_setup: { enabled: false, whatsapp: '', officialCheckUrl: 'https://vv.muqeem.sa/', services: DEFAULT_VISA_SERVICES },
 };
 

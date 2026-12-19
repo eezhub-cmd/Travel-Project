@@ -15,3 +15,4 @@ export * from './adapters/travelpayouts';
 export { parseXml, xpathNodes, xpathValue, xmlToJson } from './xml';
 export * from './content-defaults';
 export * from './own-booking';
+export * from './visa';

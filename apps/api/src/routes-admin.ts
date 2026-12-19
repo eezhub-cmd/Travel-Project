@@ -4,7 +4,7 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
 import {
   blankDefinition, maskText, CATEGORIES, NORMALIZED_FIELDS, TRANSFORMS, REQUEST_VARS, GenericConnector, sampleQuery,
-  OwnBookingSchema, OwnFaresSchema, OWN_PROVIDER_ID, OWN_PROVIDER_NAME,
+  OwnBookingSchema, OwnFaresSchema, OWN_PROVIDER_ID, OWN_PROVIDER_NAME, VisaSetupSchema,
   type ParsedResponse, type SearchQuery,
 } from '@gracelink/core';
 import type { AppContext } from './platform';
@@ -444,7 +444,7 @@ adminRoutes.get('/analytics', async (c) => {
   const wWhere = kWhere.replace("channel='partner'", "channel='whatsapp'");
   const vWhere = `v.created_at BETWEEN ? AND ?${cf ? ' AND v.connector_id=?' : ''}${route ? ' AND k.route=?' : ''}`;
   const vArgs = [from, to, ...(cf ? [cf] : []), ...(route ? [route] : [])];
-  const [searches, clicks, failed, conv, byConnector, convByConnector, byRoute, convByRoute, dailyS, dailyK, dailyV, perf, wa, waByConnector, waIssued] = await Promise.all([
+  const [searches, clicks, failed, conv, byConnector, convByConnector, byRoute, convByRoute, dailyS, dailyK, dailyV, perf, wa, waByConnector, waIssued, visa] = await Promise.all([
     app.db.first<{ n: number }>(`SELECT COUNT(*) AS n FROM searches WHERE ${sWhere}`, ...sArgs),
     app.db.first<{ n: number }>(`SELECT COUNT(*) AS n FROM clicks WHERE status='redirected' AND ${kWhere}`, ...kArgs),
     app.db.first<{ n: number }>(`SELECT COUNT(*) AS n FROM clicks WHERE status='failed' AND ${kWhere}`, ...kArgs),
@@ -460,6 +460,7 @@ adminRoutes.get('/analytics', async (c) => {
     app.db.first<{ n: number }>(`SELECT COUNT(*) AS n FROM clicks WHERE status='redirected' AND ${wWhere}`, ...kArgs),
     app.db.all<{ connector_id: string; n: number }>(`SELECT connector_id, COUNT(*) AS n FROM clicks WHERE status='redirected' AND ${wWhere} GROUP BY connector_id`, ...kArgs),
     app.db.first<{ n: number }>(`SELECT COUNT(*) AS n FROM clicks WHERE lead_status='issued' AND ${wWhere}`, ...kArgs),
+    app.db.first<{ n: number }>('SELECT COUNT(*) AS n FROM visa_requests WHERE created_at BETWEEN ? AND ?', from, to),
   ]);
   const names: Record<string, string> = { [OWN_PROVIDER_ID]: `${OWN_PROVIDER_NAME} (own fares)`, ...Object.fromEntries((await listConnectors(app.db)).map((r) => [r.id, r.name])) };
   const ids = new Set([...byConnector.map((x) => x.connector_id), ...convByConnector.map((x) => x.connector_id), ...perf.map((x) => x.connector_id), ...waByConnector.map((x) => x.connector_id)]);
@@ -483,7 +484,7 @@ adminRoutes.get('/analytics', async (c) => {
   const k = clicks?.n ?? 0;
   return c.json({
     range: { from: new Date(from).toISOString().slice(0, 10), to: new Date(to).toISOString().slice(0, 10) },
-    totals: { searches: s, clicks: k, ctr: s ? k / s : 0, failedRedirects: failed?.n ?? 0, conversions: conv?.n ?? 0, commission: conv?.commission ?? 0, confirmedCommission: conv?.confirmed ?? 0, bookingValue: conv?.amount ?? 0, whatsappRequests: wa?.n ?? 0, whatsappIssued: waIssued?.n ?? 0 },
+    totals: { searches: s, clicks: k, ctr: s ? k / s : 0, failedRedirects: failed?.n ?? 0, conversions: conv?.n ?? 0, commission: conv?.commission ?? 0, confirmedCommission: conv?.confirmed ?? 0, bookingValue: conv?.amount ?? 0, whatsappRequests: wa?.n ?? 0, whatsappIssued: waIssued?.n ?? 0, visaRequests: visa?.n ?? 0 },
     connectors, routes, days,
     note: 'Commission is summed as reported by partners (mixed currencies are not converted).',
   });
@@ -513,6 +514,38 @@ adminRoutes.get('/clicks', async (c) => {
 function safeJson(s: string): unknown {
   try { return JSON.parse(s); } catch { return null; }
 }
+
+// ---------------- visa requests ----------------
+
+const VISA_STATUSES = ['new', 'contacted', 'in_progress', 'done', 'cancelled'] as const;
+
+adminRoutes.get('/visa-requests', async (c) => {
+  const p = z.object({ status: z.enum(VISA_STATUSES).optional() }).safeParse(c.req.query());
+  if (!p.success) return c.json({ error: 'Invalid query' }, 400);
+  const rows = await c.get('app').db.all(`SELECT id, reference, service_id, service_name, name, phone, iqama_masked, nationality, duration_months, travel_date, notes, locale, status, team_note, created_at, updated_at FROM visa_requests ${p.data.status ? 'WHERE status=?' : ''} ORDER BY created_at DESC LIMIT 300`, ...(p.data.status ? [p.data.status] : []));
+  return c.json({ requests: rows });
+});
+
+adminRoutes.put('/visa-requests/:id', role('manager'), async (c) => {
+  const app = c.get('app');
+  const id = c.req.param('id')!;
+  const p = z.object({ status: z.enum(VISA_STATUSES), note: z.string().max(1000).default('') }).safeParse(await c.req.json().catch(() => undefined));
+  if (!p.success) return c.json({ error: 'Invalid update', issues: issues(p.error) }, 400);
+  const r = await app.db.run('UPDATE visa_requests SET status=?, team_note=?, updated_at=? WHERE id=?', p.data.status, p.data.note || null, now(), id);
+  if (!r.changes) return c.json({ error: 'Request not found' }, 404);
+  await audit(app.db, c.get('user'), 'visa_request.updated', 'visa_request', id, { status: p.data.status });
+  return c.json({ ok: true });
+});
+
+/** Personal data: delete a request once it is no longer needed. */
+adminRoutes.delete('/visa-requests/:id', role('manager'), async (c) => {
+  const app = c.get('app');
+  const id = c.req.param('id')!;
+  const r = await app.db.run('DELETE FROM visa_requests WHERE id=?', id);
+  if (!r.changes) return c.json({ error: 'Request not found' }, 404);
+  await audit(app.db, c.get('user'), 'visa_request.deleted', 'visa_request', id, null);
+  return c.json({ ok: true });
+});
 
 /** The team records what happened to a WhatsApp booking request. */
 adminRoutes.put('/clicks/:id/lead', role('manager'), async (c) => {
@@ -569,6 +602,10 @@ ContentValidators.translations = z.object({ en: z.record(z.string().max(100), z.
 ContentValidators.contacts = z.object({ brand: z.string().max(100), whatsapp: z.string().max(30).optional(), offices: z.array(z.object({ id: z.string().max(20), name: localized, company: z.string().max(150), phones: z.array(z.string().regex(/^\+?[0-9 ()-]{6,24}$/)).max(6), email: z.string().max(200).default(''), address: z.string().max(400).default('') })).max(10) });
 ContentValidators.own_booking = OwnBookingSchema;
 ContentValidators.own_fares = OwnFaresSchema;
+ContentValidators.visa_setup = VisaSetupSchema.superRefine((v, ctx) => {
+  const ids = v.services.map((x) => x.id);
+  if (new Set(ids).size !== ids.length) ctx.addIssue({ code: 'custom', path: ['services'], message: 'Each service needs a different ID' });
+});
 ContentValidators.seo = z.object({ siteName: z.string().max(100), defaultTitle: localized, defaultDescription: localized });
 
 adminRoutes.get('/content', async (c) => c.json(await getAllContent(c.get('app').db)));

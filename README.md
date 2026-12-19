@@ -138,8 +138,10 @@ Add your custom domain to the Pages project, open `https://<domain>/admin/`, ent
 3. **Content**: review contacts, deals, popular routes, destinations, add Travelpayouts widget script URLs if you want widgets, then **Rebuild site**.
 4. **Users & audit**: add managers (manage connectors, content, settings) and viewers (read-only).
 5. **GraceLink fares** (optional): flights your own team issues, booked over WhatsApp. See the next section.
+6. **Visa services** (optional): KSA exit/re-entry and related requests, sent to your team on WhatsApp. See [Visa services](#visa-services-ksa-exitre-entry-requests-on-whatsapp).
+7. **LiteAPI hotels** (optional): import `examples/connectors/liteapi-hotels.json`. See [LiteAPI hotels](#liteapi-hotels).
 
-Updating an existing deployment: run `npm run db:migrate:remote` in `apps/api` before `npm run deploy`, so new migrations (such as `0002_own_booking.sql`) are applied.
+Updating an existing deployment: run `npm run db:migrate:remote` in `apps/api` before `npm run deploy`, so new migrations (such as `0002_own_booking.sql` and `0003_visa_requests.sql`) are applied.
 
 ## GraceLink fares: flights issued by your team, booked over WhatsApp
 
@@ -187,6 +189,73 @@ An Arabic version of this section follows.
 
 </div>
 
+## Visa services: KSA exit/re-entry requests on WhatsApp
+
+[العربية](#بالعربية-خدمات-التأشيرات) · the same guide in Arabic is below.
+
+The site has a visa page (`/visa/` and `/ar/visa/`). It is linked in the header and the footer, and on the homepage when the service is on. A resident picks a service (exit/re-entry single or multiple, extension, final exit, or a status inquiry), enters their name and mobile number, and presses **Send to our team on WhatsApp**. The iqama number, nationality, visa duration, travel date and notes are optional. WhatsApp opens with the request and a reference code such as `VSP0U0M7DXWJ`; they press send and your team takes it from there.
+
+Set it up in **Admin → Visa services** (managers and super admins):
+
+1. Switch it **on**, enter the WhatsApp number that receives visa requests (empty = the contact WhatsApp number), and keep or change the official check link. Save.
+2. **Services**: edit the names and descriptions in English and Arabic, reorder them, hide some, or add your own. No fees are built in; add a price note if you want to show them. Turn on **Ask for the visa duration** for services that need it. A link can preselect a service: `/visa/?service=final_exit`.
+3. **Requests**: every request is listed with its reference, service, name, mobile number, the last 4 digits of the iqama number and the other details. Set the status (new, contacted, in progress, done, cancelled), add a team note, and delete requests you no longer need.
+
+Privacy: the full iqama number only goes into the traveller's own WhatsApp message; the database keeps the last 4 digits. The form asks for consent to keep the name and mobile number, has a hidden spam trap, and allows 10 requests a minute per visitor. Every status change and deletion is in the audit log.
+
+**About Muqeem.** Elm sells Muqeem's API to establishments, directly and through its integrator Rabet. It covers passport operations for residents under the subscribing establishment's own sponsorship: issuing, extending, cancelling and reprinting exit/re-entry visas, final exit, iqama issue and renewal, and similar. No public inquiry endpoint was found, and the documentation needs an Elm login. So the site cannot look up an arbitrary customer's visa through Muqeem, and nothing in this platform calls Muqeem. The visa page links to Muqeem's public Visa Validity Portal (`https://vv.muqeem.sa/`) instead. If GraceLink signs a Muqeem API contract, its documentation will show what can be connected for the team's back office.
+
+<div dir="rtl" lang="ar">
+
+### بالعربية: خدمات التأشيرات
+
+في الموقع صفحة للتأشيرات (<span dir="ltr">`/ar/visa/`</span>)، وروابطها في أعلى الموقع وأسفله، وفي الصفحة الرئيسية عند تفعيل الخدمة. يختار المقيم الخدمة (خروج وعودة مفردة أو متعددة، أو تمديد، أو خروج نهائي، أو استعلام عن حالة تأشيرة)، ويكتب اسمه ورقم جواله، ثم يضغط **أرسل إلى فريقنا عبر واتساب**. رقم الإقامة والجنسية ومدة التأشيرة وتاريخ السفر والملاحظات اختيارية. يفتح واتساب برسالة فيها الطلب ورقم مرجعي، فيضغط «إرسال» ويتولى فريقكم الباقي.
+
+الإعداد من صفحة **Visa services** في لوحة الإدارة:
+
+1. فعّل الخدمة، وأدخل رقم واتساب الذي يستقبل طلبات التأشيرات (إذا تُرك فارغاً يُستخدم رقم واتساب في بيانات التواصل)، ثم اضغط **Save**.
+2. **Services (الخدمات):** عدّل الأسماء والأوصاف بالعربية والإنجليزية، أو رتّبها، أو أخفِ بعضها، أو أضف خدمات جديدة. لا توجد رسوم مدخلة مسبقاً؛ أضف ملاحظة سعر إن أردت عرض الرسوم.
+3. **Requests (الطلبات):** تظهر كل الطلبات مع الرقم المرجعي والخدمة والاسم والجوال وآخر 4 أرقام من الإقامة. اضغط **Update** لتغيير الحالة وإضافة ملاحظة، و **Delete** لحذف الطلبات التي لم تعد تحتاجها.
+
+الخصوصية: رقم الإقامة الكامل يُرسل فقط ضمن رسالة واتساب الخاصة بالمسافر، ونحتفظ بآخر 4 أرقام فقط.
+
+**عن منصة مقيم:** تبيع شركة علم واجهة مقيم البرمجية للمنشآت، مباشرة أو عبر مزوّدها «رابط». وهي تشمل عمليات الجوازات للمقيمين على كفالة المنشأة نفسها فقط، مثل إصدار تأشيرات الخروج والعودة وتمديدها وإلغائها. لم نجد خدمة استعلام عامة، لذلك لا يستطيع الموقع الاستعلام عن تأشيرة أي عميل عبر مقيم، ولا يتصل النظام بمقيم. بدلاً من ذلك تحتوي صفحة التأشيرات على رابط بوابة التحقق من التأشيرات العامة في مقيم.
+
+</div>
+
+## LiteAPI hotels
+
+LiteAPI (by Nuitee) sells hotel rooms through a hosted white-label booking site and pays you a margin on each booking. The connector is ready to import: `examples/connectors/liteapi-hotels.json`.
+
+1. In LiteAPI's dashboard, copy your **sandbox API key** (it starts with `sand_` or `sandbox_`), set up your **white-label site** (it needs a sandbox payment key), and set your **default margin** in the commission section.
+2. **Admin → API connectors → Import JSON** and choose the file. It is imported switched off.
+3. **Auth & secrets**: type the key into `api_key` and save it.
+4. **Deep link**: replace `whitelabel.example.com` with your white-label domain in the template and in **Allowed hosts**.
+5. **Test & map**: run **Test request** with a hotel search (destination `RUH`, for example). You should see hotel names, prices, stars and photos. Then **Save new version** and switch the connector on.
+6. For live bookings: add a card in LiteAPI, switch to the production key (`prod_…`), save it as `api_key` again, set the environment to live, and fund your LiteAPI wallet.
+
+How it works:
+
+- Search calls `POST https://api.liteapi.travel/v3.0/hotels/rates` with the key in `X-API-Key`. The body sends:
+  - the destination as `iataCode`
+  - the dates and the currency
+  - `guestNationality` (the visitor's country, default SA)
+  - `includeHotelData: true`
+  - the guests per room (`{occupancies|raw}`, for example `[{"adults":2},{"adults":1}]`)
+- LiteAPI returns prices in `data[]` and hotel details in `hotels[]`. The mapping takes the cheapest room of each hotel (`roomTypes[*].offerRetailRate..amount` with the `min` transform). It reads the name, stars, rating, address and photo from `hotels[]` by ID, for example `$$.hotels[?(@.id == {{hotelId}})].name`.
+- **Book on LiteAPI hotels** sends the traveller to `https://<your-white-label>/hotels/<hotelId>`. The link carries the dates, guests (`occupancies`, base64), currency and language, plus `clientReference` and `customTags={"CLICK_ID":"<sub-ID>"}`. LiteAPI stores the tags on the booking, so each booking can be matched to its click.
+
+Check in the sandbox before going live:
+
+- **City codes:** whether `iataCode` accepts them (`LON`) or only airports. If not, change the body to `cityName` + `countryCode`, or to `latitude`/`longitude`/`radius`.
+- **Guest nationality:** LiteAPI's docs disagree on whether `guestNationality` is required; the connector always sends it.
+- **Prices:** you may not sell below LiteAPI's `suggestedSellingPrice` in public. The mapping shows `offerRetailRate`, the price on the white-label site.
+
+Not automatic yet:
+
+- **Bookings and commission:** LiteAPI's docs show no webhook, so they don't arrive as postbacks. You can list bookings in LiteAPI filtered by the `CLICK_ID` tag; a scheduled import is a possible next step.
+- **Children:** the hotel search form doesn't ask for children's ages, which LiteAPI needs, so children are not sent.
+
 ## Adding a new API from the admin panel (no code, no redeploy)
 
 This walks through `examples/connectors/example-hotels-rest.json`, an **illustrative** hotel partner (`example-hotels.com` is not a real partner). Replace every URL, path and field with the values from your partner's documentation.
@@ -209,9 +278,11 @@ Later: every save is a new version (**Versions** tab: download any version or ro
 
 ### Template variables
 
-Search: `origin destination depart_date return_date adults children infants passengers cabin currency locale country rooms check_in check_out location trip_type one_way nights`
+Search: `origin destination depart_date return_date adults children infants passengers cabin currency locale country rooms check_in check_out location trip_type one_way nights occupancies`
 Runtime: `timestamp timestamp_ms nonce uuid page page_size offset cursor search_id marker affiliate_id request_method request_path request_body`, plus `{secret:name}` for stored secrets.
 Deep links additionally: `deeplink provider_offer_id sub_id click_id price airline flight_number depart_at hotel_name title` and any extra affiliate parameter you define.
+Guests per room: `{occupancies}` is JSON such as `[{"adults":2}]`. Insert it into a JSON body with `{occupancies|raw}` (the only variable `raw` accepts), or into a link with `{occupancies|base64|urlencode}`.
+Mapping: `min` and `max` pick the lowest or highest of several values; `{{path}}` inside a `$$` path inserts a value from the current item, to look up related details by ID.
 
 ## Security summary
 

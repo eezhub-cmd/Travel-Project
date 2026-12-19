@@ -7,6 +7,7 @@ import Connectors from './Connectors';
 import ConnectorEditor from './ConnectorEditor';
 import Content from './Content';
 import OwnBooking from './OwnBooking';
+import VisaServices from './VisaServices';
 import Settings from './Settings';
 import Logs from './Logs';
 import Users from './Users';
@@ -57,6 +58,7 @@ const NAV: { path: string; label: string; icon: string; min?: 'manager' | 'super
   { path: '/dashboard', label: 'Revenue & analytics', icon: '📈' },
   { path: '/connectors', label: 'API connectors', icon: '🔌' },
   { path: '/own', label: 'GraceLink fares', icon: '💬' },
+  { path: '/visa', label: 'Visa services', icon: '🛂' },
   { path: '/content', label: 'Content', icon: '📝' },
   { path: '/settings', label: 'Settings', icon: '⚙' },
   { path: '/logs', label: 'Logs', icon: '🧾' },
@@ -80,6 +82,7 @@ export default function App() {
   let page;
   switch (section) {
     case 'connectors': page = id ? <ConnectorEditor key={id} id={id} user={user} tab={sub} /> : <Connectors user={user} />; break;
+    case 'visa': page = <VisaServices user={user} tab={id} />; break;
     case 'own': page = <OwnBooking user={user} tab={id} />; break;
     case 'content': page = <Content user={user} />; break;
     case 'settings': page = <Settings user={user} />; break;

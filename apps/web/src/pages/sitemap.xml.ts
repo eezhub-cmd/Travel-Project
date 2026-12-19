@@ -4,7 +4,7 @@ import { allRoutes, getContent, SITE } from '../lib/build-data';
 /** sitemap.xml with en/ar alternates for home, route and destination pages. */
 export const GET: APIRoute = async () => {
   const content = await getContent();
-  const paths = ['/', ...(await allRoutes()).map((r) => `/flights/${r.origin.toLowerCase()}-${r.destination.toLowerCase()}/`), ...(content.destinations || []).map((d: any) => `/destinations/${d.code.toLowerCase()}/`)];
+  const paths = ['/', '/visa/', ...(await allRoutes()).map((r) => `/flights/${r.origin.toLowerCase()}-${r.destination.toLowerCase()}/`), ...(content.destinations || []).map((d: any) => `/destinations/${d.code.toLowerCase()}/`)];
   const today = new Date().toISOString().slice(0, 10);
   const url = (p: string, loc: 'en' | 'ar') => SITE + (loc === 'ar' ? '/ar' + p : p);
   const body = `<?xml version="1.0" encoding="UTF-8"?>

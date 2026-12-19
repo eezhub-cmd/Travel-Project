@@ -265,3 +265,37 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .offer-own { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
 .badge.own { background: var(--night); color: var(--gold); margin-bottom: .45rem; display: inline-block; }
 .own-info { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: .5rem 0 0; font-size: .85rem; color: var(--muted); }
+
+/* KSA visa services */
+.visa { display: grid; gap: 1.5rem; grid-template-columns: 1fr; align-items: start; }
+@media (min-width: 900px) { .visa { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); } }
+.visa h1 { font-family: var(--font-display); font-weight: 500; margin: 0 0 .5rem; }
+.visa .lead { font-size: 1.05rem; color: var(--ink); }
+.visa .steps { padding-inline-start: 1.2rem; margin: 1rem 0; display: grid; gap: .4rem; }
+.visa .muted-note { color: var(--muted); font-size: .9rem; }
+.check-box { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.2rem; margin-top: 1rem; }
+.check-box h2 { font-size: 1.05rem; margin: 0 0 .3rem; }
+.visa-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.2rem; box-shadow: var(--shadow); }
+.visa-card form { display: grid; gap: .75rem; }
+.visa-card .services { border: 0; padding: 0; margin: 0; display: grid; gap: .5rem; }
+.visa-card .services legend { font-weight: 700; margin-bottom: .4rem; }
+.svc { display: flex; gap: .6rem; align-items: flex-start; border: 1px solid var(--line); border-radius: 12px; padding: .65rem .8rem; cursor: pointer; }
+.svc:has(input:checked) { border-color: var(--navy); box-shadow: 0 0 0 2px rgba(14,23,53,.15); }
+.svc input { margin-top: .25rem; accent-color: var(--navy); }
+.svc span { display: grid; gap: .1rem; }
+.svc small { color: var(--muted); }
+.svc .price-note { color: var(--ink); font-weight: 600; }
+.fields.two { grid-template-columns: 1fr; }
+@media (min-width: 600px) { .fields.two { grid-template-columns: 1fr 1fr; } }
+.visa-card textarea { width: 100%; border: 0; outline: 0; background: transparent; font: inherit; resize: vertical; padding-top: .2rem; }
+.visa-card .hint { display: block; margin-top: .15rem; font-size: .76rem; line-height: 1.35; color: var(--muted); }
+.visa-card .hp { position: absolute; inset-inline-start: -9999px; width: 1px; height: 1px; opacity: 0; }
+.visa-card .consent { display: flex; gap: .5rem; align-items: flex-start; font-size: .9rem; }
+.visa-card .consent input { margin-top: .2rem; accent-color: var(--navy); }
+.visa-card .form-error { color: #a11d2b; background: #fdecee; border-radius: 10px; padding: .6rem .8rem; margin: 0; }
+.visa-card .notice { margin: 0; }
+.visa-card .sent { display: grid; gap: .75rem; justify-items: start; }
+.btn.wide { width: 100%; }
+.visa-promo { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; background: var(--navy); color: #fff; border-radius: var(--radius); padding: 1.25rem 1.4rem; text-decoration: none; }
+.visa-promo > span:first-child { display: grid; gap: .3rem; max-width: 60ch; }
+.visa-promo strong { font-size: 1.15rem; color: var(--gold); }

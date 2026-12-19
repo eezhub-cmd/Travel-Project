@@ -191,7 +191,7 @@ function Mapper({ def, setDef, meta, activeField, setActiveField, sampleValues }
         <Field label="Error message path (optional)"><Text value={m.errorPath} onInput={(v) => setDef((d) => { d.mapping.errorPath = v || undefined; })} mono placeholder={isXml ? '//Error/@message' : '$.error.message'} /></Field>
       </div>
       {isXml && <Field label="XML namespaces (prefix → URI)"><KV value={m.namespaces || {}} onChange={(v) => setDef((d) => { d.mapping.namespaces = Object.keys(v).length ? v : undefined; })} keyPh="prefix" valPh="http://…" /></Field>}
-      <p class="muted small">Paths are relative to one result item. Start with <code>$$</code> (JSON) or <code>/</code> (XPath) to read a value outside the item, e.g. a currency set once per response. Transforms run in order (comma-separated): {meta.transforms.join(', ')}.</p>
+      <p class="muted small">Paths are relative to one result item. Start with <code>$$</code> (JSON) or <code>/</code> (XPath) to read a value outside the item, e.g. a currency set once per response. To read details kept in a separate list, put an item value in <code>{'{{…}}'}</code> inside a <code>$$</code> path, e.g. <code>{'$$.hotels[?(@.id == {{hotelId}})].name'}</code>. Use the <code>min</code> transform to take the cheapest of several prices. Transforms run in order (comma-separated): {meta.transforms.join(', ')}.</p>
       <div class="map-table" role="table">
         <div class="map-row head" role="row"><span>GraceLink field</span><span>Path</span><span></span><span>Transforms</span><span>Default</span><span>Sample value</span></div>
         {fields.map((f: any) => {

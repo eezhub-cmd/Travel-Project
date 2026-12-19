@@ -1,7 +1,7 @@
 /** Public API: search, autocomplete, calendar, content, click redirect, postbacks. */
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { CATEGORIES, PRIVATE_CONTENT_KEYS, TravelpayoutsAdapter, leadDetails, leadReference, whatsappMessage, whatsappUrl, type SearchQuery } from '@gracelink/core';
+import { CATEGORIES, PRIVATE_CONTENT_KEYS, TravelpayoutsAdapter, leadDetails, leadReference, maskIqama, publicVisaInfo, VisaRequestSchema, VisaSetupSchema, visaMessage, whatsappMessage, whatsappUrl, type SearchQuery } from '@gracelink/core';
 import type { AppContext } from './platform';
 import { buildAdapter, getAllContent, getContent, getConnector, getSettings, listConnectors, loadSecrets, now, postbackConfig } from './repo';
 import { loadOwnBooking, loadStoredOffer, makeContext, rateLimitAllow, runSearch, writeProviderLogs } from './search';
@@ -80,6 +80,42 @@ publicRoutes.post('/search', async (c) => {
 });
 
 /** Categories that currently have at least one enabled connector (drives the search tabs). */
+// ---- KSA visa services: requests handed to the team on WhatsApp ----
+
+async function loadVisaSetup(app: AppContext) {
+  const p = VisaSetupSchema.safeParse(await getContent(app.db, 'visa_setup'));
+  return p.success ? p.data : VisaSetupSchema.parse({});
+}
+
+publicRoutes.get('/visa', async (c) => {
+  const cfg = await loadVisaSetup(c.get('app'));
+  c.header('cache-control', 'public, max-age=60');
+  return c.json(publicVisaInfo(cfg));
+});
+
+publicRoutes.post('/visa/request', async (c) => {
+  const app = c.get('app');
+  if (!(await limitPublic(app, c, 'visa', 10))) return c.json({ error: 'Too many requests, please wait a minute.' }, 429);
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+  const p = VisaRequestSchema.safeParse(body);
+  if (!p.success) return c.json({ error: 'Please check the form', issues: p.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) }, 400);
+  const r = p.data;
+  const cfg = await loadVisaSetup(app);
+  const service = cfg.enabled ? cfg.services.find((s) => s.active && s.id === r.service) : undefined;
+  if (!service) return c.json({ error: 'This service is not available right now' }, 404);
+  const contacts = (await getContent(app.db, 'contacts')) as { whatsapp?: string };
+  const reference = 'VS' + shortId('').toUpperCase();
+  let url: string;
+  try { url = whatsappUrl(cfg.whatsapp || contacts.whatsapp || '', visaMessage(service, r, reference)); }
+  catch { return c.json({ error: 'Visa requests are not available right now' }, 503); }
+  await app.db.run('INSERT INTO visa_requests(id,reference,service_id,service_name,name,phone,iqama_masked,nationality,duration_months,travel_date,notes,locale,status,ip_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    shortId('v'), reference, service.id, service.name.en || service.id, r.name, r.phone, maskIqama(r.iqama) || null, r.nationality || null,
+    service.ask_duration ? r.duration_months : null, r.travel_date || null, r.notes || null, r.locale, 'new', await hashIp(clientIp(c), app.env.IP_HASH_SALT), now());
+  c.header('cache-control', 'no-store');
+  return c.json({ ok: true, reference, whatsappUrl: url });
+});
+
 publicRoutes.get('/categories', async (c) => {
   const app = c.get('app');
   const rows = await listConnectors(app.db);

@@ -57,7 +57,7 @@ const blankRule = () => ({ id: 'r' + Date.now().toString(36), active: true, airl
 const LEAD: [string, string][] = [['new', 'New'], ['contacted', 'Contacted'], ['issued', 'Ticket issued'], ['cancelled', 'Cancelled']];
 const leadTone = (s: string) => (s === 'issued' ? 'ok' : s === 'cancelled' ? 'muted' : s === 'contacted' ? 'info' : 'warn') as 'ok' | 'muted' | 'info' | 'warn';
 
-function SaveBar({ dirty, busy, saved, onRevert, onSave }: { dirty: boolean; busy: boolean; saved: string; onRevert: () => void; onSave: () => void }) {
+export function SaveBar({ dirty, busy, saved, onRevert, onSave }: { dirty: boolean; busy: boolean; saved: string; onRevert: () => void; onSave: () => void }) {
   return (
     <div class="savebar inline">
       <div class="row">
@@ -69,8 +69,8 @@ function SaveBar({ dirty, busy, saved, onRevert, onSave }: { dirty: boolean; bus
   );
 }
 
-/** Edits one content key (own_booking or own_fares) with its own draft and save bar. */
-function useDraft<T>(key: string, initial: T | undefined) {
+/** Edits one private content key (own_booking, own_fares, visa_setup) with its own draft and save bar. */
+export function useDraft<T>(key: string, initial: T | undefined, savedMessage = 'Saved. Search results use it straight away.') {
   const [base, setBase] = useState<T | undefined>(initial);
   const [draft, setDraft] = useState<T | undefined>(initial);
   const [dirty, setDirty] = useState(false);
@@ -81,7 +81,7 @@ function useDraft<T>(key: string, initial: T | undefined) {
     draft, dirty, saved, a,
     change: (v: T) => { setDraft(v); setDirty(true); setSaved(''); },
     revert: () => { setDraft(JSON.parse(JSON.stringify(base))); setDirty(false); },
-    save: () => a.run(async () => { const r = await put(`/content/${key}`, { value: draft }); setBase(r.value); setDraft(r.value); setDirty(false); setSaved('Saved. Search results use it straight away.'); }),
+    save: () => a.run(async () => { const r = await put(`/content/${key}`, { value: draft }); setBase(r.value); setDraft(r.value); setDirty(false); setSaved(savedMessage); }),
   };
 }
 

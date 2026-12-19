@@ -71,6 +71,13 @@ const widgets = (content.widgets || []).filter((w: any) => w.active !== false &&
     </section>
   )}
 
+  <section class="block container" data-visa-promo hidden>
+    <a class="visa-promo" href={localePath(locale, '/visa/')}>
+      <span><strong>{t('visa.title')}</strong><span>{t('visa.lead')}</span></span>
+      <span class="btn btn-gold">{t('nav.visa')} →</span>
+    </a>
+  </section>
+
   <section class="block container">
     <div class="why">
       <div><h3>{t('home.why1t')}</h3><p>{t('home.why1')}</p></div>
@@ -88,6 +95,8 @@ const widgets = (content.widgets || []).filter((w: any) => w.active !== false &&
 
   <script>
     import { getCurrency, getJson, money, t } from '../scripts/common';
+    // show the visa services block only when the team has switched it on
+    getJson<{ enabled: boolean }>('/visa').then((v) => { if (v.enabled) document.querySelector<HTMLElement>('[data-visa-promo]')!.hidden = false; }).catch(() => {});
     // refresh "from" prices for deals in the traveler's currency (cheap, cached API)
     async function refresh() {
       const cur = getCurrency();

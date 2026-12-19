@@ -89,6 +89,7 @@ export default function Dashboard() {
             <div class="kpi"><span>Commission (reported)</span><strong>{money(tot.commission)}</strong><small>{money(tot.confirmedCommission)} confirmed</small></div>
             <div class="kpi"><span>Failed redirects</span><strong>{tot.failedRedirects}</strong></div>
             <div class="kpi"><span>WhatsApp booking requests</span><strong>{(tot.whatsappRequests ?? 0).toLocaleString('en-GB')}</strong><small><a href="#/own">{tot.whatsappIssued ?? 0} marked issued</a></small></div>
+            <div class="kpi"><span>Visa requests</span><strong>{(tot.visaRequests ?? 0).toLocaleString('en-GB')}</strong><small><a href="#/visa">Open requests</a></small></div>
           </div>
           <p class="muted small">{data.note}</p>
           <div class="charts">

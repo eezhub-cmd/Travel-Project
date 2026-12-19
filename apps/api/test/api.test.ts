@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { createApp } from '../src/app';
 import { MemoryCache, type AppContext, type Env } from '../src/platform';
 import { NodeDb } from '../dev/node-db';
-import { mockHotels } from '../dev/mock-provider';
+import { mockHotels, mockLiteapiRates } from '../dev/mock-provider';
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
 const env = { ENCRYPTION_KEY: KEY, SETUP_TOKEN: 'setup-123', IP_HASH_SALT: 's', ENVIRONMENT: 'production', PUBLIC_SITE_URL: 'https://gracelink.example' } as unknown as Env;
@@ -19,6 +19,7 @@ const app = createApp(() => ctx);
 const flush = async () => { await Promise.all(pending.splice(0)); };
 
 const outbound: { url: string; headers: Record<string, string> }[] = [];
+const liteBodies: any[] = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = vi.fn(async (input: any, init: any = {}) => {
   const url = typeof input === 'string' ? input : input.url;
@@ -35,6 +36,11 @@ globalThis.fetch = vi.fn(async (input: any, init: any = {}) => {
     ] });
     if (u.pathname === '/v1/city-directions') return json({ success: true, data: { IST: { destination: 'IST', price: 900, airline: 'XY', transfers: 0 }, DXB: { destination: 'DXB', price: 400, airline: 'XY', transfers: 0 } } });
     if (u.pathname === '/aviasales/v3/grouped_prices') return json({ success: true, data: { '2027-03-10': { price: 1980, airline: 'TK', transfers: 1 }, '2027-03-12': { price: 1700, airline: 'XY', transfers: 0 } } });
+  }
+  if (u.hostname === 'api.liteapi.travel' && u.pathname === '/v3.0/hotels/rates' && init.method === 'POST') {
+    if (headers['x-api-key'] !== 'sand_test_key') return json({ error: { code: 401, message: 'Unauthorized' } }, 401);
+    liteBodies.push(JSON.parse(String(init.body)));
+    return json(mockLiteapiRates(liteBodies[liteBodies.length - 1]));
   }
   if (u.hostname === 'sandbox.example-hotels.com' && u.pathname === '/v1/hotels/search') {
     if (headers['x-api-key'] !== 'demo-key' || !/^[0-9a-f]{64}$/.test(headers['x-signature'] || '')) return json({ error: { message: 'Invalid API key' } }, 401);
@@ -241,6 +247,43 @@ describe('stage 3: universal connector via import + test + versions', () => {
   });
 });
 
+describe('LiteAPI hotels connector (example file)', () => {
+  it('imports, tests, searches with the white-label deep link carrying the click reference', async () => {
+    const ex = JSON.parse(readFileSync(join(import.meta.dirname, '../../../examples/connectors/liteapi-hotels.json'), 'utf8'));
+    const imp = await call('POST', '/api/admin/connectors/import', ex);
+    expect(imp.status).toBe(201);
+    const id = imp.json.connector.id;
+    await call('PUT', `/api/admin/connectors/${id}/secrets/api_key`, { value: 'sand_test_key' });
+    const t = await call('POST', '/api/admin/connectors/test', { connectorId: id, kind: 'generic', definition: ex.definition, query: { location: 'Riyadh', destination: 'RUH', departDate: future(40), returnDate: future(42), adults: 3, rooms: 2, currency: 'SAR' } });
+    expect(t.status).toBe(200);
+    expect(t.json.ok).toBe(true);
+    expect(liteBodies.at(-1)).toMatchObject({ iataCode: 'RUH', checkin: future(40), checkout: future(42), currency: 'SAR', occupancies: [{ adults: 2 }, { adults: 1 }], includeHotelData: true });
+    expect(t.json.offerCount).toBe(3);
+    const first = t.json.offers.find((o: any) => o.provider_offer_id === 'lp1a2b3');
+    // cheapest room of the hotel, and hotel details joined from hotels[] by id
+    expect(first).toMatchObject({ price: 300 * 2 * 2, currency: 'SAR', hotel_name: 'Corniche Grand', stars: 3, rating: 8.1, reviews: 210, city: 'Riyadh', image: 'https://picsum.photos/seed/lite0/480/320' });
+    expect(t.json.offers.find((o: any) => o.provider_offer_id === 'lp4c5d6').hotel_name).toBe('Al Olaya Residence');
+    expect(JSON.stringify(t.json.exchanges)).not.toContain('sand_test_key');
+
+    expect((await call('POST', `/api/admin/connectors/${id}/enabled`, { enabled: true })).status).toBe(200);
+    const s = await call('POST', '/api/search', { category: 'hotels', destination: 'RUH', location: 'Riyadh', departDate: future(40), returnDate: future(42), adults: 2, rooms: 1, currency: 'SAR', locale: 'ar' }, { auth: false });
+    const lite = s.json.offers.find((o: any) => o.provider_id === id);
+    expect(lite).toMatchObject({ hotel_name: 'Corniche Grand', price: 600 });
+    const go = await call('GET', `/api/go/${s.json.search_id}/${lite.id}`, undefined, { auth: false });
+    expect(go.status).toBe(302);
+    const loc = new URL(go.headers.get('location')!);
+    expect(loc.origin + loc.pathname).toBe('https://whitelabel.example.com/hotels/lp1a2b3');
+    const sub = loc.searchParams.get('clientReference')!;
+    expect(sub).toMatch(/^gl[a-z0-9]+$/);
+    expect(JSON.parse(loc.searchParams.get('customTags')!)).toEqual({ CLICK_ID: sub });
+    expect(JSON.parse(atob(loc.searchParams.get('occupancies')!))).toEqual([{ adults: 2 }]);
+    expect(loc.searchParams.get('language')).toBe('ar');
+    expect(await db.first('SELECT connector_id FROM clicks WHERE sub_id=?', sub)).toEqual({ connector_id: id });
+    // switch it off again so later tests see the same partners as before
+    await call('POST', `/api/admin/connectors/${id}/enabled`, { enabled: false });
+  });
+});
+
 describe('stage 4: CMS + settings', () => {
   it('validates and saves content, exposes it publicly', async () => {
     const bad = await call('PUT', '/api/admin/content/widgets', { value: [{ id: 'w', placement: 'home', scriptUrl: 'https://evil.example/x.js' }] });
@@ -345,5 +388,73 @@ describe('GraceLink own bookings via WhatsApp', () => {
     const g = await call('GET', `/api/go/${r.json.search_id}/${own.id}`, undefined, { auth: false });
     expect(g.headers.get('location')).toMatch(/redirect-error/);
     expect((await search()).json.offers.some((o: any) => o.own_booking)).toBe(false);
+  });
+});
+
+describe('KSA visa services via WhatsApp', () => {
+  const form = { service: 'exit_reentry_multiple', name: 'Ahmed Khan', phone: '+966 55 111 2222', iqama: '2123456789', nationality: 'Pakistan', duration_months: 3, travel_date: future(20), notes: 'Family trip', locale: 'en', consent: true };
+
+  it('is off by default and hides its setup from the public content', async () => {
+    expect((await call('GET', '/api/visa', undefined, { auth: false })).json).toMatchObject({ enabled: false, services: [] });
+    expect((await call('POST', '/api/visa/request', form, { auth: false })).status).toBe(404);
+    expect((await call('GET', '/api/content', undefined, { auth: false })).json.visa_setup).toBeUndefined();
+  });
+
+  it('validates and saves the setup, and lists active services publicly without the number', async () => {
+    const def = (await call('GET', '/api/admin/content')).json.visa_setup;
+    expect(def.services.map((s: any) => s.id)).toContain('exit_reentry_single');
+    expect((await call('PUT', '/api/admin/content/visa_setup', { value: { ...def, enabled: true, services: [...def.services, def.services[0]] } })).status).toBe(400);
+    expect((await call('PUT', '/api/admin/content/visa_setup', { value: { ...def, enabled: true, officialCheckUrl: 'http://insecure.example' } })).status).toBe(400);
+    const services = def.services.map((s: any) => (s.id === 'final_exit' ? { ...s, active: false } : s));
+    expect((await call('PUT', '/api/admin/content/visa_setup', { value: { ...def, enabled: true, whatsapp: '+966 55 563 0681', services } })).status).toBe(200);
+    const pub = await call('GET', '/api/visa', undefined, { auth: false });
+    expect(pub.json.enabled).toBe(true);
+    expect(pub.json.officialCheckUrl).toBe('https://vv.muqeem.sa/');
+    expect(pub.json.services.map((s: any) => s.id)).not.toContain('final_exit');
+    expect(pub.text).not.toContain('5630681');
+  });
+
+  it('sends the request to WhatsApp, keeps only the last 4 iqama digits, and checks the form', async () => {
+    expect((await call('POST', '/api/visa/request', { ...form, iqama: '123' }, { auth: false })).status).toBe(400);
+    expect((await call('POST', '/api/visa/request', { ...form, consent: false }, { auth: false })).status).toBe(400);
+    expect((await call('POST', '/api/visa/request', { ...form, website: 'spam' }, { auth: false })).status).toBe(400);
+    expect((await call('POST', '/api/visa/request', { ...form, service: 'final_exit' }, { auth: false })).status).toBe(404);
+    const r = await call('POST', '/api/visa/request', form, { auth: false });
+    expect(r.status).toBe(200);
+    expect(r.json.reference).toMatch(/^VS[A-Z0-9]{10}$/);
+    const u = new URL(r.json.whatsappUrl);
+    expect(u.origin + u.pathname).toBe('https://wa.me/966555630681');
+    const text = u.searchParams.get('text')!;
+    expect(text).toContain('Service: Exit/re-entry visa (multiple)');
+    expect(text).toContain('Iqama: 2123456789');
+    expect(text).toContain('Duration: 3 month(s)');
+    expect(text).toContain(`Reference: ${r.json.reference}`);
+    const row = await db.first<any>('SELECT * FROM visa_requests WHERE reference=?', r.json.reference);
+    expect(row).toMatchObject({ service_id: 'exit_reentry_multiple', name: 'Ahmed Khan', iqama_masked: '••••••6789', duration_months: 3, status: 'new' });
+    expect(JSON.stringify(row)).not.toContain('2123456789');
+    const ar = await call('POST', '/api/visa/request', { ...form, service: 'visa_status', iqama: '', locale: 'ar', duration_months: 6 }, { auth: false });
+    const arText = new URL(ar.json.whatsappUrl).searchParams.get('text')!;
+    expect(arText).toContain('الخدمة: الاستعلام عن حالة التأشيرة');
+    expect(arText).not.toContain('المدة'); // this service does not ask for a duration
+  });
+
+  it('lets the team track and delete requests', async () => {
+    const list = await call('GET', '/api/admin/visa-requests');
+    expect(list.json.requests).toHaveLength(2);
+    const id = list.json.requests.find((x: any) => x.service_id === 'exit_reentry_multiple').id;
+    expect((await call('PUT', `/api/admin/visa-requests/${id}`, { status: 'issued' })).status).toBe(400);
+    expect((await call('PUT', `/api/admin/visa-requests/${id}`, { status: 'done', note: 'Issued via Absher' })).status).toBe(200);
+    expect((await call('GET', '/api/admin/visa-requests?status=done')).json.requests[0]).toMatchObject({ id, team_note: 'Issued via Absher' });
+    expect((await call('GET', '/api/admin/analytics')).json.totals.visaRequests).toBe(2);
+    expect((await call('DELETE', `/api/admin/visa-requests/${id}`)).status).toBe(200);
+    expect((await call('GET', '/api/admin/visa-requests')).json.requests).toHaveLength(1);
+    const actions = (await call('GET', '/api/admin/audit')).json.audit.map((a: any) => a.action);
+    expect(actions).toEqual(expect.arrayContaining(['visa_request.updated', 'visa_request.deleted']));
+  });
+
+  it('rate-limits requests per visitor', async () => {
+    let last = 200;
+    for (let i = 0; i < 11; i++) last = (await call('POST', '/api/visa/request', form, { auth: false, headers: { 'cf-connecting-ip': '198.51.100.7' } })).status;
+    expect(last).toBe(429);
   });
 });

@@ -31,7 +31,7 @@ export interface ResponseMapping {
 export const TRANSFORMS = [
   'number', 'integer', 'string', 'upper', 'lower', 'trim', 'bool', 'first', 'last', 'count',
   'divide:N', 'multiply:N', 'add:N', 'round:N', 'seconds_to_minutes', 'hours_to_minutes', 'iso_duration_to_minutes',
-  'unix_to_iso', 'unix_ms_to_iso', 'date_only', 'join:SEP', 'prefix:TEXT', 'suffix:TEXT', 'map:A=B|C=D', 'scale_5_to_10', 'scale_100_to_10',
+  'min', 'max', 'unix_to_iso', 'unix_ms_to_iso', 'date_only', 'join:SEP', 'prefix:TEXT', 'suffix:TEXT', 'map:A=B|C=D', 'scale_5_to_10', 'scale_100_to_10',
 ] as const;
 
 export function validateTransforms(list: string[] = []): string[] {
@@ -66,6 +66,12 @@ export function applyTransforms(value: unknown, transforms: string[] = []): unkn
       case 'first': v = Array.isArray(v) ? v[0] : v; break;
       case 'last': v = Array.isArray(v) ? v[v.length - 1] : v; break;
       case 'count': v = Array.isArray(v) ? v.length : v == null ? 0 : 1; break;
+      case 'min':
+      case 'max': {
+        const ns = (Array.isArray(v) ? v : [v]).map(toNum).filter((n): n is number => n !== undefined);
+        v = ns.length ? (name === 'min' ? Math.min(...ns) : Math.max(...ns)) : undefined;
+        break;
+      }
       case 'divide': { const n = toNum(v); v = n === undefined ? undefined : n / Number(arg); break; }
       case 'multiply': { const n = toNum(v); v = n === undefined ? undefined : n * Number(arg); break; }
       case 'add': { const n = toNum(v); v = n === undefined ? undefined : n + Number(arg); break; }
@@ -90,6 +96,13 @@ export function applyTransforms(value: unknown, transforms: string[] = []): unkn
     }
   }
   return v;
+}
+
+/** An item value as a JSONPath filter literal; values that cannot be written safely match nothing. */
+function lookupLiteral(v: unknown): string {
+  if (typeof v === 'number' && isFinite(v)) return String(v);
+  if (typeof v === 'string' && /^[A-Za-z0-9 _.:\-]{1,100}$/.test(v)) return `'${v}'`;
+  return "'__gl_no_match__'";
 }
 
 function toNum(v: unknown): number | undefined {
@@ -162,7 +175,12 @@ export function mapResponse(parsed: ParsedResponse, mapping: ResponseMapping, ma
       if (path.startsWith('/')) return xpathValue(root as Node, path, mapping.namespaces);
       return xpathValue(item as Node, path, mapping.namespaces);
     }
-    if (path.startsWith('$$')) return jp.first(root, '$' + path.slice(2));
+    if (path.startsWith('$$')) {
+      // {{relative.path}} inside an absolute path is replaced by that item's value, to look up a
+      // related object by ID, e.g. $$.hotels[?(@.id == {{hotelId}})].name
+      const abs = '$' + path.slice(2).replace(/\{\{([^}]+)\}\}/g, (_, p) => lookupLiteral(jp.first(item, String(p).trim())));
+      return jp.first(root, abs);
+    }
     const all = jp.query(item, path);
     return all.length > 1 ? all : all[0];
   };
@@ -211,7 +229,11 @@ export function validateMapping(m: ResponseMapping, category: Category): string[
   for (const [k, spec] of Object.entries(m.fields)) {
     if (!allowed.has(k)) errs.push(`Field "${k}" is not part of the normalized ${category} schema`);
     if (spec?.transforms) errs.push(...validateTransforms(spec.transforms));
-    if (spec?.path && m.format !== 'xml') { try { jp.compile(spec.path.startsWith('$$') ? '$' + spec.path.slice(2) : spec.path); } catch (e) { errs.push(`Field "${k}": ${(e as Error).message}`); } }
+    if (spec?.path && m.format !== 'xml') {
+      if (!spec.path.startsWith('$$') && /\{\{/.test(spec.path)) errs.push(`Field "${k}": {{…}} item values only work inside a $$ path`);
+      // validate with each {{…}} replaced by a sample literal
+      try { jp.compile(spec.path.startsWith('$$') ? '$' + spec.path.slice(2).replace(/\{\{[^}]+\}\}/g, "'x'") : spec.path); } catch (e) { errs.push(`Field "${k}": ${(e as Error).message}`); }
+    }
   }
   if (m.format !== 'xml' && m.itemsPath) { try { jp.compile(m.itemsPath); } catch (e) { errs.push(`itemsPath: ${(e as Error).message}`); } }
   return errs;
