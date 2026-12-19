@@ -1,0 +1,294 @@
+---
+/**
+ * KSA visa services: the traveller sends a request to the GraceLink team on WhatsApp.
+ * Services, availability and the official check link come from /api/visa at runtime, so admin
+ * changes apply without rebuilding the site.
+ */
+import Base from '../layouts/Base.astro';
+import { makeT, type Locale } from '../lib/i18n';
+import { getContent } from '../lib/build-data';
+
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const content = await getContent();
+const t = makeT(locale, content.translations?.[locale] || {});
+const minDate = new Date().toISOString().slice(0, 10);
+---
+<Base locale={locale} path="/visa/" title={t('visa.title')} description={t('visa.metaDescription')} solidHeader>
+  <section class="block container visa">
+    <div class="visa-intro">
+      <h1>{t('visa.title')}</h1>
+      <p class="lead">{t('visa.lead')}</p>
+      <ol class="steps">
+        <li>{t('visa.how1')}</li>
+        <li>{t('visa.how2')}</li>
+        <li>{t('visa.how3')}</li>
+      </ol>
+      <p class="muted-note">{t('visa.note')}</p>
+      <aside class="check-box" data-check hidden>
+        <h2>{t('visa.check')}</h2>
+        <p>{t('visa.checkBody')}</p>
+        <a class="btn btn-ghost" data-check-link href="https://vv.muqeem.sa/" target="_blank" rel="noopener">{t('visa.checkLink')} ↗</a>
+      </aside>
+      <a class="check-now" href="#check" data-check-now hidden>{t('vc.title')} ↓</a>
+    </div>
+
+    <div class="visa-card">
+      <p data-off hidden class="notice">{t('visa.off')}</p>
+      <form data-visa-form novalidate hidden>
+        <fieldset class="services">
+          <legend>{t('visa.service')}</legend>
+          <div data-services></div>
+        </fieldset>
+        <div class="fields two">
+          <div class="field"><label for="v-name">{t('visa.name')}</label><input id="v-name" name="name" autocomplete="name" required maxlength="100" /></div>
+          <div class="field"><label for="v-phone">{t('visa.phone')}</label><input id="v-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" required placeholder="+966 5x xxx xxxx" maxlength="20" /></div>
+          <div class="field"><label for="v-iqama">{t('visa.iqama')}</label><input id="v-iqama" name="iqama" inputmode="numeric" dir="ltr" maxlength="10" pattern="2[0-9]{9}" autocomplete="off" aria-describedby="v-iqama-h" /><small id="v-iqama-h" class="hint">{t('visa.iqamaHint')}</small></div>
+          <div class="field"><label for="v-nat">{t('visa.nationality')}</label><input id="v-nat" name="nationality" maxlength="60" autocomplete="country-name" /></div>
+          <div class="field" data-duration hidden><label for="v-dur">{t('visa.duration')}</label>
+            <select id="v-dur" name="duration_months">
+              {[1, 2, 3, 4, 5, 6, 9, 12].map((n) => <option value={n}>{t('visa.months', { n })}</option>)}
+            </select>
+          </div>
+          <div class="field"><label for="v-date">{t('visa.travelDate')}</label><input id="v-date" name="travel_date" type="date" min={minDate} /></div>
+        </div>
+        <div class="field"><label for="v-notes">{t('visa.notes')}</label><textarea id="v-notes" name="notes" rows="3" maxlength="500"></textarea></div>
+        <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
+        <label class="consent"><input type="checkbox" name="consent" required /> <span>{t('visa.consent')}</span></label>
+        <p class="form-error" role="alert" data-error hidden></p>
+        <button class="btn btn-wa wide" type="submit" data-submit>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Z"/></svg>
+          <span>{t('visa.send')}</span>
+        </button>
+      </form>
+      <div data-sent hidden class="sent" role="status">
+        <p data-sent-text></p>
+        <a class="btn btn-wa" data-sent-link href="#" target="_blank" rel="noopener">{t('visa.openAgain')}</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="block container vcheck" id="check" data-vcheck hidden aria-labelledby="vc-h">
+    <div class="vcheck-head">
+      <h2 id="vc-h">{t('vc.title')}</h2>
+      <p>{t('vc.lead')}</p>
+    </div>
+    <div class="visa-card">
+      <form data-vc-form novalidate>
+        <div class="seg" role="radiogroup" aria-label={t('vc.title')}>
+          <label><input type="radio" name="kind" value="er" checked /> <span>{t('vc.resident')}</span></label>
+          <label><input type="radio" name="kind" value="visit" /> <span>{t('vc.visitor')}</span></label>
+        </div>
+        <div class="fields two">
+          <div class="field"><label for="vc-base">{t('vc.searchBy')}</label>
+            <select id="vc-base" name="base" data-vc-base></select>
+          </div>
+          <div class="field"><label for="vc-number">{t('vc.number')}</label><input id="vc-number" name="number" inputmode="numeric" dir="ltr" maxlength="10" autocomplete="off" required /></div>
+          <div class="field" data-vc-er><label for="vc-cross">{t('vc.matchWith')}</label>
+            <select id="vc-cross" name="crossCheckBy" data-vc-cross></select>
+          </div>
+          <div class="field" data-vc-er><label for="vc-value" data-vc-value-label>{t('vc.value')}</label><input id="vc-value" name="crossValue" dir="ltr" maxlength="20" autocomplete="off" required /></div>
+          <div class="field" data-vc-visit hidden><label for="vc-birth">{t('vc.birthDate')}</label><input id="vc-birth" name="birthDate" type="date" dir="ltr" required /></div>
+        </div>
+        <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
+        <label class="consent"><input type="checkbox" name="consent" required /> <span>{t('vc.consent')}</span></label>
+        <p class="form-error" role="alert" data-vc-error hidden></p>
+        <button class="btn btn-navy wide" type="submit" data-vc-submit>{t('vc.check')}</button>
+      </form>
+      <div class="vc-result" data-vc-result hidden aria-live="polite">
+        <p class="vc-verdict" data-vc-verdict></p>
+        <dl data-vc-details></dl>
+        <p class="muted-note">{t('vc.source')}</p>
+        <div class="vc-actions">
+          <a class="btn btn-gold" href="#" data-vc-help hidden>{t('vc.help')}</a>
+          <button class="btn btn-ghost" type="button" data-vc-again>{t('vc.again')}</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <script>
+    import { api, esc, gl, t } from '../scripts/common';
+    type Loc = { en: string; ar: string };
+    type Service = { id: string; name: Loc; description: Loc; price_note: Loc; ask_duration: boolean };
+    const loc = gl().locale;
+    const form = document.querySelector<HTMLFormElement>('[data-visa-form]')!;
+    const err = document.querySelector<HTMLElement>('[data-error]')!;
+    const pick = (l: Loc) => l[loc] || l.en;
+    let services: Service[] = [];
+
+    function showError(msg: string) { err.textContent = msg; err.hidden = false; }
+    function syncDuration() {
+      const id = (form.querySelector<HTMLInputElement>('input[name=service]:checked'))?.value;
+      document.querySelector<HTMLElement>('[data-duration]')!.hidden = !services.find((s) => s.id === id)?.ask_duration;
+    }
+
+    async function load() {
+      try {
+        const r = await fetch(api('/visa'));
+        const info = await r.json() as { enabled: boolean; services: Service[]; officialCheckUrl: string | null; check: { followUpService: string | null } | null };
+        if (info.check) setupCheck(info.check.followUpService);
+        if (info.officialCheckUrl) {
+          document.querySelector<HTMLAnchorElement>('[data-check-link]')!.href = info.officialCheckUrl;
+          document.querySelector<HTMLElement>('[data-check]')!.hidden = false;
+        }
+        if (!info.enabled || !info.services.length) { document.querySelector<HTMLElement>('[data-off]')!.hidden = false; return; }
+        services = info.services;
+        const preset = new URLSearchParams(location.search).get('service');
+        document.querySelector<HTMLElement>('[data-services]')!.innerHTML = services.map((s, i) => `
+          <label class="svc"><input type="radio" name="service" value="${esc(s.id)}" ${(preset ? preset === s.id : i === 0) ? 'checked' : ''} />
+            <span><strong>${esc(pick(s.name))}</strong>${pick(s.description) ? `<small>${esc(pick(s.description))}</small>` : ''}${pick(s.price_note) ? `<small class="price-note">${esc(pick(s.price_note))}</small>` : ''}</span></label>`).join('');
+        if (!form.querySelector('input[name=service]:checked')) (form.querySelector<HTMLInputElement>('input[name=service]'))!.checked = true;
+        form.hidden = false;
+        syncDuration();
+      } catch {
+        document.querySelector<HTMLElement>('[data-off]')!.hidden = false;
+      }
+    }
+
+    form.addEventListener('change', (e) => { if ((e.target as HTMLInputElement).name === 'service') syncDuration(); });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      const fd = new FormData(form);
+      const iqama = String(fd.get('iqama') || '').replace(/\s/g, '');
+      if (!form.checkValidity() || (iqama && !/^2\d{9}$/.test(iqama))) { form.reportValidity(); if (iqama && !/^2\d{9}$/.test(iqama)) showError(t('visa.iqamaHint')); return; }
+      const service = String(fd.get('service'));
+      const body = {
+        service, name: String(fd.get('name') || ''), phone: String(fd.get('phone') || ''), iqama,
+        nationality: String(fd.get('nationality') || ''), travel_date: String(fd.get('travel_date') || ''), notes: String(fd.get('notes') || ''),
+        duration_months: services.find((s) => s.id === service)?.ask_duration ? Number(fd.get('duration_months')) : null,
+        locale: loc, consent: fd.get('consent') === 'on', website: String(fd.get('website') || ''),
+      };
+      // open the window now, inside the click, so pop-up blockers allow it
+      const win = window.open('', '_blank');
+      const btn = document.querySelector<HTMLButtonElement>('[data-submit]')!;
+      btn.disabled = true;
+      try {
+        const r = await fetch(api('/visa/request'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) { win?.close(); showError(j.issues?.[0]?.message || j.error || t('visa.error')); return; }
+        if (win) win.location.href = j.whatsappUrl; else location.href = j.whatsappUrl;
+        form.hidden = true;
+        document.querySelector<HTMLElement>('[data-sent-text]')!.textContent = t('visa.sent', { ref: j.reference });
+        document.querySelector<HTMLAnchorElement>('[data-sent-link]')!.href = j.whatsappUrl;
+        document.querySelector<HTMLElement>('[data-sent]')!.hidden = false;
+      } catch {
+        win?.close();
+        showError(t('visa.error'));
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // ---- instant visa check (Tamreer) ----
+    type Lbl = { en: string; ar: string; code?: string } | null;
+    type CheckResult = { kind: 'er' | 'visit'; found: boolean; permittedToEnter: boolean | null; status: Lbl; type: Lbl; durationDays: number | null; returnBefore: string | null; insideKingdom: boolean | null; issueDate: string | null; expiryDate: string | null; entries: Lbl; remainingDays: number | null };
+    const vc = document.querySelector<HTMLFormElement>('[data-vc-form]')!;
+    const vcErr = document.querySelector<HTMLElement>('[data-vc-error]')!;
+    const vcResult = document.querySelector<HTMLElement>('[data-vc-result]')!;
+    const baseSel = document.querySelector<HTMLSelectElement>('[data-vc-base]')!;
+    const crossSel = document.querySelector<HTMLSelectElement>('[data-vc-cross]')!;
+    const valueInput = document.querySelector<HTMLInputElement>('#vc-value')!;
+    const opt = (v: string, key: string) => `<option value="${v}">${esc(t(key))}</option>`;
+    const kind = () => (vc.querySelector<HTMLInputElement>('input[name=kind]:checked')?.value || 'er') as 'er' | 'visit';
+    const DATE_FIELDS = ['birthDate', 'iqamaExpiryDate', 'visaExpiryDate'];
+    let followUp: string | null = null;
+
+    function syncCross() {
+      const base = baseSel.value;
+      const crossOpts = [['iqamaNumber', 'vc.iqamaNumber'], ['visaNumber', 'vc.erVisaNumber'], ['passportNumber', 'vc.passportNumber'], ['birthDate', 'vc.birthDate'], ['iqamaExpiryDate', 'vc.iqamaExpiryDate'], ['visaExpiryDate', 'vc.visaExpiryDate']].filter(([v]) => v !== base);
+      const keep = crossSel.value;
+      crossSel.innerHTML = crossOpts.map(([v, k]) => opt(v, k)).join('');
+      crossSel.value = crossOpts.some(([v]) => v === keep) ? keep : 'passportNumber';
+      syncValue();
+    }
+    function syncValue() {
+      const c = crossSel.value;
+      valueInput.type = DATE_FIELDS.includes(c) ? 'date' : 'text';
+      valueInput.inputMode = c === 'passportNumber' || DATE_FIELDS.includes(c) ? 'text' : 'numeric';
+      document.querySelector<HTMLElement>('[data-vc-value-label]')!.textContent = t(`vc.${c}`);
+    }
+    function syncKind() {
+      const er = kind() === 'er';
+      baseSel.innerHTML = er ? opt('iqamaNumber', 'vc.iqamaNumber') + opt('visaNumber', 'vc.erVisaNumber') : opt('visaNumber', 'vc.visitVisaNumber') + opt('borderID', 'vc.borderID');
+      document.querySelectorAll<HTMLElement>('[data-vc-er]').forEach((el) => { el.hidden = !er; });
+      document.querySelector<HTMLElement>('[data-vc-visit]')!.hidden = er;
+      if (er) syncCross();
+    }
+    function setupCheck(service: string | null) {
+      followUp = service;
+      document.querySelector<HTMLElement>('[data-vcheck]')!.hidden = false;
+      document.querySelector<HTMLElement>('[data-check-now]')!.hidden = false;
+      syncKind();
+    }
+    vc.addEventListener('change', (e) => {
+      const n = (e.target as HTMLInputElement).name;
+      if (n === 'kind') syncKind(); else if (n === 'base') syncCross(); else if (n === 'crossCheckBy') { valueInput.value = ''; syncValue(); }
+    });
+
+    function row(label: string, value: string | null | undefined) { return value ? `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>` : ''; }
+    function showResult(r: CheckResult) {
+      const v = document.querySelector<HTMLElement>('[data-vc-verdict]')!;
+      v.className = 'vc-verdict ' + (!r.found ? 'none' : r.permittedToEnter ? 'yes' : 'no');
+      v.textContent = !r.found ? t('vc.notFound') : r.permittedToEnter ? '✓ ' + t('vc.allowed') : '✕ ' + t('vc.notAllowed');
+      const days = (n: number | null) => (n == null ? null : t('vc.days', { n }));
+      document.querySelector<HTMLElement>('[data-vc-details]')!.innerHTML = !r.found ? '' : [
+        row(t('vc.status'), r.status ? pick(r.status as Loc) : null),
+        row(t('vc.type'), r.type ? pick(r.type as Loc) : null),
+        row(t('vc.entries'), r.entries ? pick(r.entries as Loc) : null),
+        row(t('vc.returnBefore'), r.returnBefore),
+        row(t('vc.issued'), r.issueDate),
+        row(t('vc.expires'), r.expiryDate),
+        row(t('vc.duration'), days(r.durationDays)),
+        row(t('vc.remaining'), days(r.remainingDays)),
+        row(t('vc.inside'), r.insideKingdom == null ? null : t(r.insideKingdom ? 'vc.yes' : 'vc.no')),
+      ].join('');
+      const help = document.querySelector<HTMLAnchorElement>('[data-vc-help]')!;
+      help.hidden = !followUp || !r.found;
+      if (followUp) help.href = `?service=${encodeURIComponent(followUp)}`;
+      vc.hidden = true;
+      vcResult.hidden = false;
+      vcResult.scrollIntoView({ block: 'nearest' });
+    }
+    document.querySelector('[data-vc-help]')!.addEventListener('click', (e) => {
+      if (!followUp) return;
+      e.preventDefault();
+      const radio = form.querySelector<HTMLInputElement>(`input[name=service][value="${CSS.escape(followUp)}"]`);
+      if (radio) { radio.checked = true; syncDuration(); }
+      form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    document.querySelector('[data-vc-again]')!.addEventListener('click', () => { vcResult.hidden = true; vc.hidden = false; vc.reset(); syncKind(); });
+
+    vc.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      vcErr.hidden = true;
+      const fd = new FormData(vc);
+      const k = kind();
+      const number = String(fd.get('number') || '').replace(/\s/g, '');
+      const body: Record<string, unknown> = k === 'er'
+        ? { kind: k, base: baseSel.value, number, crossCheckBy: crossSel.value, crossValue: String(fd.get('crossValue') || '').trim() }
+        : { kind: k, base: baseSel.value, number, birthDate: String(fd.get('birthDate') || '') };
+      body.consent = fd.get('consent') === 'on';
+      body.website = String(fd.get('website') || '');
+      const visible = [...vc.querySelectorAll<HTMLInputElement>('input[required]')].filter((i) => !i.closest('[hidden]'));
+      const bad = visible.find((i) => !i.checkValidity());
+      if (bad) { bad.reportValidity(); return; }
+      const btn = document.querySelector<HTMLButtonElement>('[data-vc-submit]')!;
+      btn.disabled = true;
+      btn.textContent = t('vc.checking');
+      try {
+        const r = await fetch(api('/visa/check'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) { vcErr.textContent = j.issues?.[0]?.message || j.error || t('visa.error'); vcErr.hidden = false; return; }
+        showResult(j.result as CheckResult);
+      } catch {
+        vcErr.textContent = t('visa.error');
+        vcErr.hidden = false;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = t('vc.check');
+      }
+    });
+    load();
+  </script>
+</Base>

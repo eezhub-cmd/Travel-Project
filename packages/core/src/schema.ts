@@ -1,0 +1,171 @@
+/**
+ * GraceLink normalized schema.
+ *
+ * Every provider (built-in adapter or admin-created connector) is normalized onto
+ * these types. The frontend, merge/de-dupe logic, analytics and click tracking only
+ * ever see NormalizedOffer objects.
+ */
+
+export const CATEGORIES = ['flights', 'hotels', 'cars', 'tours', 'insurance', 'esim', 'transfers', 'other'] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+export const CURRENCIES = ['SAR', 'GBP', 'USD', 'EUR', 'AED'] as const;
+export const LOCALES = ['en', 'ar'] as const;
+export type Locale = (typeof LOCALES)[number];
+
+export type TripType = 'oneway' | 'round' | 'multi';
+export type Cabin = 'economy' | 'premium' | 'business' | 'first';
+
+export interface Leg {
+  origin: string;
+  destination: string;
+  date: string; // YYYY-MM-DD
+}
+
+/** A validated traveler search. Field names map 1:1 to template variables (snake_case in templates). */
+export interface SearchQuery {
+  category: Category;
+  tripType?: TripType;
+  origin?: string; // IATA airport/city code (flights, transfers)
+  destination?: string; // IATA code or free-text location (hotels/tours)
+  departDate?: string; // YYYY-MM-DD (also hotel check-in)
+  returnDate?: string; // YYYY-MM-DD (also hotel check-out)
+  legs?: Leg[]; // multi-city
+  adults: number;
+  children: number;
+  infants: number;
+  rooms?: number;
+  cabin?: Cabin;
+  location?: string; // free-text city / place for non-flight categories
+  currency: string; // ISO 4217
+  locale: Locale;
+  country?: string; // ISO 3166-1 alpha-2 of the traveler (from CF-IPCountry)
+}
+
+/**
+ * Normalized offer. Common fields first, then category-specific optional fields.
+ * Field names (snake_case) are what the visual mapper maps onto.
+ */
+export interface NormalizedOffer {
+  id: string; // stable within a search: hash of provider + key fields
+  category: Category;
+  provider_id: string;
+  provider_name: string;
+  price: number; // total price in `currency`
+  currency: string;
+  /** price converted into the traveler's selected currency (set by the orchestrator) */
+  display_price?: number;
+  display_currency?: string;
+  title?: string;
+  subtitle?: string;
+  image?: string;
+  rating?: number; // guest/review score normalized 0-10
+  reviews?: number;
+  deeplink?: string; // raw provider link/path; the affiliate URL is built only at click time
+  provider_offer_id?: string;
+  /** set when GraceLink's own team can issue this booking (requested over WhatsApp, no partner redirect) */
+  own_booking?: { kind: 'own_fare' | 'rule'; note?: string };
+  baggage?: string;
+  /** other providers selling the same item (after de-duplication) */
+  alternatives?: { provider_id: string; provider_name: string; price: number; currency: string; offer_id: string }[];
+
+  // flights
+  airline?: string; // IATA carrier code
+  airline_name?: string;
+  flight_number?: string;
+  origin?: string;
+  destination?: string;
+  depart_at?: string; // ISO 8601 local time
+  arrive_at?: string;
+  duration?: number; // minutes, outbound
+  stops?: number;
+  return_depart_at?: string;
+  return_arrive_at?: string;
+  return_duration?: number;
+  return_stops?: number;
+  cabin?: string;
+
+  // hotels
+  hotel_name?: string;
+  stars?: number; // 0-5
+  address?: string;
+  city?: string;
+  lat?: number;
+  lng?: number;
+  check_in?: string;
+  check_out?: string;
+  price_per_night?: number;
+
+  // other categories
+  location?: string;
+  duration_text?: string;
+}
+
+/** Field metadata used by the admin visual mapper and validation. */
+export interface FieldMeta {
+  key: keyof NormalizedOffer;
+  type: 'number' | 'string' | 'datetime' | 'integer' | 'url';
+  label: string;
+  categories: Category[] | 'all';
+  required?: boolean;
+}
+
+const ALL = 'all' as const;
+export const NORMALIZED_FIELDS: FieldMeta[] = [
+  { key: 'price', type: 'number', label: 'Total price', categories: ALL, required: true },
+  { key: 'currency', type: 'string', label: 'Currency (ISO 4217)', categories: ALL },
+  { key: 'deeplink', type: 'string', label: 'Deep link / booking path', categories: ALL },
+  { key: 'provider_offer_id', type: 'string', label: 'Provider offer ID', categories: ALL },
+  { key: 'title', type: 'string', label: 'Title', categories: ALL },
+  { key: 'subtitle', type: 'string', label: 'Subtitle', categories: ALL },
+  { key: 'image', type: 'url', label: 'Image URL', categories: ALL },
+  { key: 'rating', type: 'number', label: 'Rating (0-10)', categories: ALL },
+  { key: 'reviews', type: 'integer', label: 'Review count', categories: ALL },
+  { key: 'airline', type: 'string', label: 'Airline code', categories: ['flights'] },
+  { key: 'airline_name', type: 'string', label: 'Airline name', categories: ['flights'] },
+  { key: 'flight_number', type: 'string', label: 'Flight number', categories: ['flights'] },
+  { key: 'origin', type: 'string', label: 'Origin', categories: ['flights', 'transfers'] },
+  { key: 'destination', type: 'string', label: 'Destination', categories: ['flights', 'transfers'] },
+  { key: 'depart_at', type: 'datetime', label: 'Departure time', categories: ['flights', 'transfers'] },
+  { key: 'arrive_at', type: 'datetime', label: 'Arrival time', categories: ['flights', 'transfers'] },
+  { key: 'duration', type: 'integer', label: 'Duration (minutes)', categories: ['flights', 'transfers', 'tours'] },
+  { key: 'stops', type: 'integer', label: 'Stops', categories: ['flights'] },
+  { key: 'return_depart_at', type: 'datetime', label: 'Return departure', categories: ['flights'] },
+  { key: 'return_arrive_at', type: 'datetime', label: 'Return arrival', categories: ['flights'] },
+  { key: 'return_duration', type: 'integer', label: 'Return duration (min)', categories: ['flights'] },
+  { key: 'return_stops', type: 'integer', label: 'Return stops', categories: ['flights'] },
+  { key: 'cabin', type: 'string', label: 'Cabin', categories: ['flights'] },
+  { key: 'hotel_name', type: 'string', label: 'Hotel name', categories: ['hotels'] },
+  { key: 'stars', type: 'number', label: 'Star rating (0-5)', categories: ['hotels'] },
+  { key: 'address', type: 'string', label: 'Address', categories: ['hotels', 'tours', 'cars'] },
+  { key: 'city', type: 'string', label: 'City', categories: ['hotels', 'tours', 'cars'] },
+  { key: 'lat', type: 'number', label: 'Latitude', categories: ['hotels', 'tours'] },
+  { key: 'lng', type: 'number', label: 'Longitude', categories: ['hotels', 'tours'] },
+  { key: 'check_in', type: 'string', label: 'Check-in', categories: ['hotels'] },
+  { key: 'check_out', type: 'string', label: 'Check-out', categories: ['hotels'] },
+  { key: 'price_per_night', type: 'number', label: 'Price per night', categories: ['hotels'] },
+  { key: 'location', type: 'string', label: 'Location', categories: ['cars', 'tours', 'insurance', 'esim', 'transfers', 'other'] },
+  { key: 'duration_text', type: 'string', label: 'Duration / validity text', categories: ['tours', 'insurance', 'esim', 'other'] },
+];
+
+export const MAPPABLE_FIELD_KEYS = NORMALIZED_FIELDS.map((f) => f.key as string);
+
+export interface ProviderStatus {
+  provider_id: string;
+  provider_name: string;
+  status: 'ok' | 'error' | 'timeout' | 'skipped' | 'rate_limited' | 'cached';
+  ms: number;
+  count: number;
+  error?: string;
+}
+
+export interface SearchResponse {
+  search_id: string;
+  query: SearchQuery;
+  offers: NormalizedOffer[];
+  providers: ProviderStatus[];
+  currency: string;
+  cached: boolean;
+  /** for multi-city: offers grouped by leg index */
+  legs?: { leg: Leg; offers: NormalizedOffer[] }[];
+}

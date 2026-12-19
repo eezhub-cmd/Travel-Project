@@ -1,0 +1,578 @@
+/**
+ * End-to-end API test on Node: real Hono app + SQLite, outbound HTTP served by a fake fetch.
+ * Covers stage 2 (Travelpayouts search → redirect → postback) and stage 3/4 admin flows.
+ */
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createApp } from '../src/app';
+import { MemoryCache, type AppContext, type Env } from '../src/platform';
+import { NodeDb } from '../dev/node-db';
+import { mockHotels, mockLiteapiRates, mockTamreer, TAMREER_MOCK_CREDS } from '../dev/mock-provider';
+
+const KEY = Buffer.alloc(32, 7).toString('base64');
+const env = { ENCRYPTION_KEY: KEY, SETUP_TOKEN: 'setup-123', IP_HASH_SALT: 's', ENVIRONMENT: 'production', PUBLIC_SITE_URL: 'https://gracelink.example' } as unknown as Env;
+const db = new NodeDb(':memory:');
+const pending: Promise<unknown>[] = [];
+const ctx: AppContext = { db, cache: new MemoryCache(), env, defer: (p) => { pending.push(p); }, isDev: false };
+const app = createApp(() => ctx);
+const flush = async () => { await Promise.all(pending.splice(0)); };
+
+const outbound: { url: string; headers: Record<string, string> }[] = [];
+const liteBodies: any[] = [];
+const tamreerCalls: { path: string; body: any; auth?: string }[] = [];
+let tamreerRejectNextToken = false;
+const realFetch = globalThis.fetch;
+globalThis.fetch = vi.fn(async (input: any, init: any = {}) => {
+  const url = typeof input === 'string' ? input : input.url;
+  const headers = Object.fromEntries(Object.entries(init.headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
+  outbound.push({ url, headers });
+  const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+  const u = new URL(url);
+  if (u.hostname === 'cloudflare-dns.com') return json({ Answer: u.searchParams.get('type') === 'A' ? [{ type: 1, data: '93.184.216.34' }] : [] });
+  if (u.hostname === 'api.travelpayouts.com') {
+    if (headers['x-access-token'] !== 'tp-secret-token') return json({ success: false, error: 'Unauthorized' }, 401);
+    if (u.pathname === '/aviasales/v3/prices_for_dates') return json({ success: true, currency: u.searchParams.get('currency'), data: [
+      { origin: 'RUH', destination: 'LON', origin_airport: 'RUH', destination_airport: 'LHR', price: 2450, airline: 'SV', flight_number: 119, departure_at: '2027-03-10T02:10:00+03:00', return_at: '2027-03-17T10:00:00+00:00', transfers: 0, return_transfers: 0, duration: 900, duration_to: 420, duration_back: 480, link: '/search/RUH1003LHR17031?t=SV1' },
+      { origin: 'RUH', destination: 'LON', origin_airport: 'RUH', destination_airport: 'LGW', price: 1980, airline: 'TK', flight_number: 145, departure_at: '2027-03-10T05:00:00+03:00', return_at: '2027-03-17T12:00:00+00:00', transfers: 1, return_transfers: 1, duration_to: 600, duration_back: 640, link: '/search/RUH1003LGW17031?t=TK1' },
+    ] });
+    if (u.pathname === '/v1/city-directions') return json({ success: true, data: { IST: { destination: 'IST', price: 900, airline: 'XY', transfers: 0 }, DXB: { destination: 'DXB', price: 400, airline: 'XY', transfers: 0 } } });
+    if (u.pathname === '/aviasales/v3/grouped_prices') return json({ success: true, data: { '2027-03-10': { price: 1980, airline: 'TK', transfers: 1 }, '2027-03-12': { price: 1700, airline: 'XY', transfers: 0 } } });
+  }
+  if (u.hostname === 'vv.muqeem.sa' && init.method === 'POST') {
+    const body = JSON.parse(String(init.body || '{}'));
+    tamreerCalls.push({ path: u.pathname, body, auth: headers.authorization });
+    if (tamreerRejectNextToken && headers.authorization) { tamreerRejectNextToken = false; return json({ title: 'Unauthorized', status: 401 }, 401); }
+    const r = mockTamreer(u.pathname, { authorization: headers.authorization }, body);
+    return json(r.json, r.status);
+  }
+  if (u.hostname === 'api.liteapi.travel' && u.pathname === '/v3.0/hotels/rates' && init.method === 'POST') {
+    if (headers['x-api-key'] !== 'sand_test_key') return json({ error: { code: 401, message: 'Unauthorized' } }, 401);
+    liteBodies.push(JSON.parse(String(init.body)));
+    return json(mockLiteapiRates(liteBodies[liteBodies.length - 1]));
+  }
+  if (u.hostname === 'sandbox.example-hotels.com' && u.pathname === '/v1/hotels/search') {
+    if (headers['x-api-key'] !== 'demo-key' || !/^[0-9a-f]{64}$/.test(headers['x-signature'] || '')) return json({ error: { message: 'Invalid API key' } }, 401);
+    const p = (k: string) => u.searchParams.get(k) || '';
+    return json({ data: { hotels: mockHotels(p('city'), p('checkin'), p('checkout'), p('currency'), Number(p('page') || 1)) } });
+  }
+  return realFetch(input, init);
+}) as typeof fetch;
+
+let cookie = '';
+let csrf = '';
+async function call(method: string, path: string, body?: unknown, opts: { auth?: boolean; csrf?: string | null; headers?: Record<string, string> } = {}) {
+  const headers: Record<string, string> = { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.9', ...(opts.headers || {}) };
+  if (opts.auth !== false && cookie) headers.cookie = cookie;
+  if (method !== 'GET' && opts.csrf !== null && csrf) headers['x-csrf-token'] = opts.csrf ?? csrf;
+  const res = await app.request(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  await flush();
+  const text = await res.text();
+  let json: any = null;
+  try { json = JSON.parse(text); } catch { /* not json */ }
+  return { status: res.status, json, text, headers: res.headers };
+}
+
+const future = (days: number) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+
+beforeAll(async () => {
+  const r = await call('POST', '/api/admin/setup', { setupToken: 'setup-123', email: 'owner@gracelink.example', password: 'correct horse battery staple' });
+  expect(r.status).toBe(200);
+  const login = await app.request('/api/admin/login', { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.9' }, body: JSON.stringify({ email: 'owner@gracelink.example', password: 'correct horse battery staple' }) });
+  expect(login.status).toBe(200);
+  cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+  csrf = ((await login.json()) as any).csrfToken;
+  expect(cookie).toMatch(/^__Host-gl_admin=/);
+  expect(login.headers.get('set-cookie')).toMatch(/HttpOnly/i);
+  expect(login.headers.get('set-cookie')).toMatch(/SameSite=Strict/i);
+});
+
+describe('admin security', () => {
+  it('rejects setup twice, bad logins and missing CSRF', async () => {
+    expect((await call('POST', '/api/admin/setup', { setupToken: 'setup-123', email: 'x@y.z', password: 'another long password' })).status).toBe(409);
+    expect((await call('POST', '/api/admin/login', { email: 'owner@gracelink.example', password: 'wrong' }, { auth: false })).status).toBe(401);
+    expect((await call('PUT', '/api/admin/settings', { searchCacheSeconds: 60 }, { csrf: null })).status).toBe(403);
+    expect((await call('GET', '/api/admin/connectors', undefined, { auth: false })).status).toBe(401);
+    expect((await call('PUT', '/api/admin/settings', { searchCacheSeconds: 60 }, { headers: { origin: 'https://evil.example' } })).status).toBe(403);
+  });
+
+  it('enforces roles', async () => {
+    expect((await call('POST', '/api/admin/users', { email: 'viewer@gracelink.example', role: 'viewer', password: 'viewer password 123' })).status).toBe(201);
+    const login = await app.request('/api/admin/login', { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.10' }, body: JSON.stringify({ email: 'viewer@gracelink.example', password: 'viewer password 123' }) });
+    const vCookie = (login.headers.get('set-cookie') || '').split(';')[0];
+    const vCsrf = ((await login.json()) as any).csrfToken;
+    const r = await app.request('/api/admin/connectors/import', { method: 'POST', headers: { cookie: vCookie, 'x-csrf-token': vCsrf, 'content-type': 'application/json' }, body: '{}' });
+    expect(r.status).toBe(403);
+    const ok = await app.request('/api/admin/connectors', { headers: { cookie: vCookie } });
+    expect(ok.status).toBe(200);
+  });
+
+  it('blocks SSRF targets and bad templates when saving connectors', async () => {
+    const ex = JSON.parse(readFileSync(join(import.meta.dirname, '../../../examples/connectors/example-hotels-rest.json'), 'utf8'));
+    ex.definition.baseUrls.sandbox = 'https://169.254.169.254';
+    ex.definition.search.query.x = '{secret:not_declared}';
+    const r = await call('POST', '/api/admin/connectors/import', ex);
+    expect(r.status).toBe(400);
+    expect(r.json.issues.join('\n')).toMatch(/private|reserved|IP/);
+    expect(r.json.issues.join('\n')).toMatch(/not_declared/);
+  });
+});
+
+describe('stage 2: Travelpayouts end to end', () => {
+  let searchId = '';
+  let offerId = '';
+
+  it('configures the seeded Travelpayouts connector, stores the token encrypted and masked', async () => {
+    const list = await call('GET', '/api/admin/connectors');
+    const tp = list.json.connectors.find((c: any) => c.builtin === 'travelpayouts');
+    expect(tp).toBeTruthy();
+    expect(tp.enabled).toBe(false);
+    // cannot enable without the token
+    expect((await call('POST', `/api/admin/connectors/${tp.id}/enabled`, { enabled: true })).status).toBe(400);
+    const def = { ...tp.definition, marker: '123456', postback: { ...tp.definition.postback, enabled: true } };
+    expect((await call('PUT', `/api/admin/connectors/${tp.id}`, { definition: def, note: 'set marker' })).status).toBe(200);
+    const s = await call('PUT', `/api/admin/connectors/${tp.id}/secrets/api_token`, { value: 'tp-secret-token' });
+    expect(s.status).toBe(200);
+    expect(s.json.secrets[0].hint).toBe('••••oken');
+    const stored = await db.first<{ ciphertext: string }>('SELECT ciphertext FROM secrets WHERE name=?', 'api_token');
+    expect(stored!.ciphertext).toMatch(/^v1:/);
+    expect(stored!.ciphertext).not.toContain('tp-secret-token');
+    expect((await call('POST', `/api/admin/connectors/${tp.id}/enabled`, { enabled: true })).status).toBe(200);
+    const detail = await call('GET', `/api/admin/connectors/${tp.id}`);
+    expect(detail.text).not.toContain('tp-secret-token');
+    expect(detail.json.connector.version).toBe(2);
+  });
+
+  it('searches, merges and returns offers without deep links or secrets', async () => {
+    const r = await call('POST', '/api/search', { category: 'flights', tripType: 'round', origin: 'RUH', destination: 'LHR', departDate: future(60), returnDate: future(67), adults: 1, currency: 'SAR' }, { auth: false });
+    expect(r.status).toBe(200);
+    expect(r.json.offers).toHaveLength(2);
+    expect(r.json.offers[0].price).toBe(1980); // cheapest first
+    expect(r.json.providers[0]).toMatchObject({ status: 'ok', count: 2 });
+    expect(r.text).not.toContain('tp-secret-token');
+    expect(outbound.some((o) => o.url.includes('prices_for_dates') && o.url.includes('currency=sar'))).toBe(true);
+    searchId = r.json.search_id;
+    offerId = r.json.offers[0].id;
+    const logs = await call('GET', '/api/admin/logs');
+    expect(logs.json.logs.length).toBeGreaterThan(0);
+    expect(logs.text).not.toContain('tp-secret-token');
+  });
+
+  it('serves repeated searches from cache', async () => {
+    const before = outbound.filter((o) => o.url.includes('prices_for_dates')).length;
+    const r = await call('POST', '/api/search', { category: 'flights', tripType: 'round', origin: 'RUH', destination: 'LHR', departDate: future(60), returnDate: future(67), adults: 1, currency: 'SAR' }, { auth: false });
+    expect(r.json.cached).toBe(true);
+    expect(outbound.filter((o) => o.url.includes('prices_for_dates')).length).toBe(before);
+  });
+
+  it('validates public input', async () => {
+    const r = await call('POST', '/api/search', { category: 'flights', origin: 'RUH', destination: 'LHR', departDate: '2001-01-01' }, { auth: false });
+    expect(r.status).toBe(400);
+  });
+
+  it('redirects through /api/go with an affiliate marker + sub-id and logs the click', async () => {
+    const r = await call('GET', `/api/go/${searchId}/${offerId}`, undefined, { auth: false });
+    expect(r.status).toBe(302);
+    const loc = r.headers.get('location')!;
+    expect(loc).toMatch(/^https:\/\/www\.aviasales\.com\/search\/RUH1003LGW17031\?t=TK1&marker=123456\.gl[a-z0-9]+$/);
+    const subId = loc.split('marker=123456.')[1];
+    const click = await db.first<{ sub_id: string; status: string; connector_id: string }>('SELECT * FROM clicks WHERE sub_id=?', subId);
+    expect(click).toMatchObject({ status: 'redirected', connector_id: 'tp_main' });
+
+    // conversion postback matched by sub-id ("marker.subid" form accepted)
+    const tp = (await call('GET', '/api/admin/connectors/tp_main')).json.connector;
+    const pbPath = new URL(tp.postbackUrl).pathname;
+    const pb = await call('GET', `${pbPath}?sub_id=123456.${subId}&action_id=A1&price=2000&profit=40&currency=sar&state=paid`, undefined, { auth: false });
+    expect(pb.json).toEqual({ ok: true, matched_click: true });
+    expect((await call('GET', `${pbPath.replace(/[^/]+$/, 'wrong-token')}?sub_id=x`, undefined, { auth: false })).status).toBe(404);
+
+    const a = await call('GET', '/api/admin/analytics');
+    expect(a.json.totals).toMatchObject({ clicks: 1, conversions: 1, commission: 40 });
+    expect(a.json.totals.searches).toBeGreaterThanOrEqual(2);
+    expect(a.json.connectors[0]).toMatchObject({ id: 'tp_main', clicks: 1, conversions: 1 });
+  });
+
+  it('logs failed redirects for expired/unknown offers', async () => {
+    const r = await call('GET', `/api/go/${searchId}/doesnotexist`, undefined, { auth: false });
+    expect(r.status).toBe(302);
+    expect(r.headers.get('location')).toMatch(/redirect-error/);
+    expect((await call('GET', '/api/admin/clicks?status=failed')).json.clicks.length).toBe(1);
+  });
+
+  it('serves calendar and popular directions from the Data API', async () => {
+    const cal = await call('GET', '/api/calendar?origin=RUH&destination=LHR&month=2027-03&currency=SAR', undefined, { auth: false });
+    expect(cal.json.days['2027-03-12'].price).toBe(1700);
+    const pop = await call('GET', '/api/popular?origin=RUH&currency=SAR', undefined, { auth: false });
+    expect(pop.json.directions[0]).toMatchObject({ destination: 'DXB', price: 400 });
+  });
+});
+
+describe('stage 3: universal connector via import + test + versions', () => {
+  let id = '';
+  it('imports the example connector disabled, tests it with saved secrets, enables it, searches hotels', async () => {
+    const ex = JSON.parse(readFileSync(join(import.meta.dirname, '../../../examples/connectors/example-hotels-rest.json'), 'utf8'));
+    const imp = await call('POST', '/api/admin/connectors/import', ex);
+    expect(imp.status).toBe(201);
+    id = imp.json.connector.id;
+    expect(imp.json.connector.enabled).toBe(false);
+    await call('PUT', `/api/admin/connectors/${id}/secrets/api_key`, { value: 'demo-key' });
+    await call('PUT', `/api/admin/connectors/${id}/secrets/api_secret`, { value: 'demo-secret-xyz' });
+    // draft with a smaller page size to exercise pagination (page 1 full → fetch page 2)
+    const draft = { ...ex.definition, search: { ...ex.definition.search, pagination: { ...ex.definition.search.pagination, pageSize: 8 } } };
+    const t = await call('POST', '/api/admin/connectors/test', { connectorId: id, kind: 'generic', definition: draft, query: { location: 'London', destination: 'London', departDate: future(30), returnDate: future(33), adults: 2 } });
+    expect(t.status).toBe(200);
+    expect(t.json.ok).toBe(true);
+    expect(t.json.offerCount).toBe(11); // 8 on page 1 + 3 on page 2
+    expect(t.json.offers[0]).toMatchObject({ category: 'hotels', currency: 'SAR' });
+    expect(t.json.previews[0].data.data.hotels.length).toBe(8);
+    expect(t.json.sampleDeepLink).toMatch(/^https:\/\/www\.example-hotels\.com\/book\/tok_1_0\?aid=YOUR_AFFILIATE_ID&label=gl_test_subid/);
+    expect(JSON.stringify(t.json.exchanges)).not.toContain('demo-key');
+    expect(t.json.exchanges[0].requestHeaders['X-Api-Key']).toBe('***');
+    expect((await call('POST', `/api/admin/connectors/${id}/enabled`, { enabled: true })).status).toBe(200);
+    const cats = await call('GET', '/api/categories', undefined, { auth: false });
+    expect(cats.json.categories).toEqual(['flights', 'hotels']);
+    const s = await call('POST', '/api/search', { category: 'hotels', destination: 'London', location: 'London', departDate: future(30), returnDate: future(33), adults: 2, currency: 'GBP' }, { auth: false });
+    expect(s.json.offers.length).toBe(8); // saved definition: pageSize 50, page 1 returned 8 → no page 2
+    expect(s.json.offers[0].display_currency).toBe('GBP');
+  });
+
+  it('keeps version history, rolls back, exports without secrets', async () => {
+    const cur = (await call('GET', `/api/admin/connectors/${id}`)).json.connector;
+    const def = { ...cur.definition, limits: { ...cur.definition.limits, priority: 80 } };
+    expect((await call('PUT', `/api/admin/connectors/${id}`, { definition: def, baseVersion: cur.version })).status).toBe(200);
+    expect((await call('PUT', `/api/admin/connectors/${id}`, { definition: def, baseVersion: cur.version })).status).toBe(409);
+    const vs = await call('GET', `/api/admin/connectors/${id}/versions`);
+    expect(vs.json.versions.map((v: any) => v.version)).toEqual([2, 1]);
+    const rb = await call('POST', `/api/admin/connectors/${id}/rollback`, { version: 1 });
+    expect(rb.json.connector.version).toBe(3);
+    expect(rb.json.connector.priority).toBe(50);
+    const exp = await call('GET', `/api/admin/connectors/${id}/export`);
+    expect(exp.json.format).toBe('gracelink-connector');
+    expect(exp.text).not.toContain('demo-key');
+    const auditRows = await call('GET', '/api/admin/audit');
+    const actions = auditRows.json.audit.map((a: any) => a.action);
+    expect(actions).toEqual(expect.arrayContaining(['connector.imported', 'secret.set', 'connector.rolled_back', 'connector.exported']));
+    expect(auditRows.text).not.toContain('demo-secret-xyz');
+  });
+});
+
+describe('LiteAPI hotels connector (example file)', () => {
+  it('imports, tests, searches with the white-label deep link carrying the click reference', async () => {
+    const ex = JSON.parse(readFileSync(join(import.meta.dirname, '../../../examples/connectors/liteapi-hotels.json'), 'utf8'));
+    const imp = await call('POST', '/api/admin/connectors/import', ex);
+    expect(imp.status).toBe(201);
+    const id = imp.json.connector.id;
+    await call('PUT', `/api/admin/connectors/${id}/secrets/api_key`, { value: 'sand_test_key' });
+    const t = await call('POST', '/api/admin/connectors/test', { connectorId: id, kind: 'generic', definition: ex.definition, query: { location: 'Riyadh', destination: 'RUH', departDate: future(40), returnDate: future(42), adults: 3, rooms: 2, currency: 'SAR' } });
+    expect(t.status).toBe(200);
+    expect(t.json.ok).toBe(true);
+    expect(liteBodies.at(-1)).toMatchObject({ iataCode: 'RUH', checkin: future(40), checkout: future(42), currency: 'SAR', occupancies: [{ adults: 2 }, { adults: 1 }], includeHotelData: true });
+    expect(t.json.offerCount).toBe(3);
+    const first = t.json.offers.find((o: any) => o.provider_offer_id === 'lp1a2b3');
+    // cheapest room of the hotel, and hotel details joined from hotels[] by id
+    expect(first).toMatchObject({ price: 300 * 2 * 2, currency: 'SAR', hotel_name: 'Corniche Grand', stars: 3, rating: 8.1, reviews: 210, city: 'Riyadh', image: 'https://picsum.photos/seed/lite0/480/320' });
+    expect(t.json.offers.find((o: any) => o.provider_offer_id === 'lp4c5d6').hotel_name).toBe('Al Olaya Residence');
+    expect(JSON.stringify(t.json.exchanges)).not.toContain('sand_test_key');
+
+    expect((await call('POST', `/api/admin/connectors/${id}/enabled`, { enabled: true })).status).toBe(200);
+    const s = await call('POST', '/api/search', { category: 'hotels', destination: 'RUH', location: 'Riyadh', departDate: future(40), returnDate: future(42), adults: 2, rooms: 1, currency: 'SAR', locale: 'ar' }, { auth: false });
+    const lite = s.json.offers.find((o: any) => o.provider_id === id);
+    expect(lite).toMatchObject({ hotel_name: 'Corniche Grand', price: 600 });
+    const go = await call('GET', `/api/go/${s.json.search_id}/${lite.id}`, undefined, { auth: false });
+    expect(go.status).toBe(302);
+    const loc = new URL(go.headers.get('location')!);
+    expect(loc.origin + loc.pathname).toBe('https://whitelabel.example.com/hotels/lp1a2b3');
+    const sub = loc.searchParams.get('clientReference')!;
+    expect(sub).toMatch(/^gl[a-z0-9]+$/);
+    expect(JSON.parse(loc.searchParams.get('customTags')!)).toEqual({ CLICK_ID: sub });
+    expect(JSON.parse(atob(loc.searchParams.get('occupancies')!))).toEqual([{ adults: 2 }]);
+    expect(loc.searchParams.get('language')).toBe('ar');
+    expect(await db.first('SELECT connector_id FROM clicks WHERE sub_id=?', sub)).toEqual({ connector_id: id });
+    // switch it off again so later tests see the same partners as before
+    await call('POST', `/api/admin/connectors/${id}/enabled`, { enabled: false });
+  });
+});
+
+describe('stage 4: CMS + settings', () => {
+  it('validates and saves content, exposes it publicly', async () => {
+    const bad = await call('PUT', '/api/admin/content/widgets', { value: [{ id: 'w', placement: 'home', scriptUrl: 'https://evil.example/x.js' }] });
+    expect(bad.status).toBe(400);
+    const ok = await call('PUT', '/api/admin/content/popular_routes', { value: [{ origin: 'RUH', destination: 'LHR' }] });
+    expect(ok.status).toBe(200);
+    const pub = await call('GET', '/api/content', undefined, { auth: false });
+    expect(pub.json.popular_routes).toEqual([{ origin: 'RUH', destination: 'LHR' }]);
+    expect(pub.json.contacts.offices[0].phones).toContain('+966 53 665 2276');
+  });
+  it('updates settings with validation', async () => {
+    expect((await call('PUT', '/api/admin/settings', { currencies: ['SAR', 'XYZ'], rates: { SAR: 3.75 } })).status).toBe(400);
+    const r = await call('PUT', '/api/admin/settings', { defaultCurrency: 'GBP', searchCacheSeconds: 300 });
+    expect(r.json.settings).toMatchObject({ defaultCurrency: 'GBP', searchCacheSeconds: 300 });
+  });
+});
+
+describe('GraceLink own bookings via WhatsApp', () => {
+  const search = (extra: Record<string, unknown> = {}) => call('POST', '/api/search', { category: 'flights', tripType: 'round', origin: 'RUH', destination: 'LON', departDate: future(60), returnDate: future(67), adults: 2, currency: 'SAR', ...extra }, { auth: false });
+  const fare = { id: 'ruh-lhr-sv', airline: 'SV', airline_name: 'Saudia', flight_number: '119', origin: 'RUH', destination: 'LHR', trip: 'round', from: future(1), to: future(90), depart_time: '02:10', arrive_time: '06:40', return_depart_time: '22:00', price_adult: 2100, currency: 'SAR', baggage: '2 × 23 kg' };
+
+  it('validates and saves fares and rules, and keeps them out of the public content', async () => {
+    expect((await call('PUT', '/api/admin/content/own_fares', { value: [{ ...fare, airline: 'Saudia' }] })).status).toBe(400);
+    expect((await call('PUT', '/api/admin/content/own_booking', { value: { enabled: true, whatsapp: 'call me' } })).status).toBe(400);
+    expect((await call('PUT', '/api/admin/content/own_fares', { value: [fare] })).status).toBe(200);
+    // switched off: nothing shows yet
+    expect((await search()).json.offers.some((o: any) => o.own_booking)).toBe(false);
+    const r = await call('PUT', '/api/admin/content/own_booking', { value: { enabled: true, whatsapp: '+966 55 043 0050', rules: [{ id: 'sv', airlines: ['SV'], origins: ['RUH'], destinations: [] }] } });
+    expect(r.status).toBe(200);
+    const pub = await call('GET', '/api/content', undefined, { auth: false });
+    expect(pub.json.own_booking).toBeUndefined();
+    expect(pub.json.own_fares).toBeUndefined();
+    expect(pub.text).not.toContain('550430050');
+  });
+
+  it('shows own fares and flags partner flights matched by a rule', async () => {
+    const r = await search();
+    expect(r.status).toBe(200);
+    const own = r.json.offers.find((o: any) => o.provider_id === 'gracelink');
+    expect(own).toMatchObject({ price: 4200, flight_number: 'SV119', baggage: '2 × 23 kg', own_booking: { kind: 'own_fare' } });
+    const sv = r.json.offers.find((o: any) => o.provider_id === 'tp_main' && o.airline === 'SV');
+    const tk = r.json.offers.find((o: any) => o.airline === 'TK');
+    expect(sv.own_booking).toEqual({ kind: 'rule' });
+    expect(tk.own_booking).toBeUndefined();
+    expect(r.json.providers.find((p: any) => p.provider_id === 'gracelink')).toMatchObject({ status: 'ok', count: 1 });
+  });
+
+  it('hands the choice to WhatsApp with a reference, logs the request, and keeps partner links working', async () => {
+    const r = await search();
+    const sid = r.json.search_id;
+    const own = r.json.offers.find((o: any) => o.provider_id === 'gracelink');
+    const sv = r.json.offers.find((o: any) => o.provider_id === 'tp_main' && o.airline === 'SV');
+    const tk = r.json.offers.find((o: any) => o.airline === 'TK');
+
+    const g = await call('GET', `/api/go/${sid}/${own.id}`, undefined, { auth: false });
+    expect(g.status).toBe(302);
+    const loc = new URL(g.headers.get('location')!);
+    expect(loc.origin + loc.pathname).toBe('https://wa.me/966550430050');
+    const text = loc.searchParams.get('text')!;
+    expect(text).toContain('RUH → LHR · Saudia SV119');
+    expect(text).toContain('Travellers: 2 adult(s)');
+    const ref = text.match(/Reference: (GL[A-Z0-9]+)/)![1];
+    const row = await db.first<any>('SELECT * FROM clicks WHERE sub_id=?', ref.toLowerCase());
+    expect(row).toMatchObject({ channel: 'whatsapp', connector_id: 'gracelink', target_host: 'wa.me', lead_status: 'new', status: 'redirected' });
+    expect(JSON.parse(row.details)).toMatchObject({ kind: 'own_fare', fare_id: 'ruh-lhr-sv', adults: 2, origin: 'RUH', destination: 'LHR' });
+
+    // rule-matched partner flight: partner button by default, WhatsApp only when chosen
+    expect(new URL((await call('GET', `/api/go/${sid}/${sv.id}`, undefined, { auth: false })).headers.get('location')!).hostname).toBe('www.aviasales.com');
+    const w = await call('GET', `/api/go/${sid}/${sv.id}?via=whatsapp`, undefined, { auth: false });
+    expect(new URL(w.headers.get('location')!).hostname).toBe('wa.me');
+    expect(new URL(w.headers.get('location')!).searchParams.get('text')).toContain('Seen on: Aviasales');
+    // a flight no rule matches cannot be sent to WhatsApp
+    expect(new URL((await call('GET', `/api/go/${sid}/${tk.id}?via=whatsapp`, undefined, { auth: false })).headers.get('location')!).hostname).toBe('www.aviasales.com');
+
+    const a = await call('GET', '/api/admin/analytics');
+    expect(a.json.totals.whatsappRequests).toBe(2);
+    expect(a.json.connectors.find((c: any) => c.id === 'gracelink')).toMatchObject({ name: 'GraceLink Travel (own fares)', deleted: false, whatsapp: 1, clicks: 0 });
+    expect(a.json.connectors.find((c: any) => c.id === 'tp_main').whatsapp).toBe(1);
+  });
+
+  it('lets the team track each request', async () => {
+    const list = await call('GET', '/api/admin/clicks?channel=whatsapp');
+    expect(list.json.clicks).toHaveLength(2);
+    const c = list.json.clicks[0];
+    expect(c.reference).toBe(c.sub_id.toUpperCase());
+    expect(c.details.origin).toBe('RUH');
+    expect((await call('PUT', `/api/admin/clicks/${c.id}/lead`, { status: 'booked' })).status).toBe(400);
+    expect((await call('PUT', `/api/admin/clicks/${c.id}/lead`, { status: 'issued', note: 'PNR ABC123' })).status).toBe(200);
+    const partnerClick = await db.first<{ id: string }>("SELECT id FROM clicks WHERE channel='partner' LIMIT 1");
+    expect((await call('PUT', `/api/admin/clicks/${partnerClick!.id}/lead`, { status: 'issued' })).status).toBe(404);
+    const issued = await call('GET', '/api/admin/clicks?channel=whatsapp&lead=issued');
+    expect(issued.json.clicks).toHaveLength(1);
+    expect(issued.json.clicks[0]).toMatchObject({ lead_status: 'issued', lead_note: 'PNR ABC123' });
+    expect((await call('GET', '/api/admin/analytics')).json.totals.whatsappIssued).toBe(1);
+    expect((await call('GET', '/api/admin/audit')).json.audit.some((x: any) => x.action === 'lead.updated' && x.target_id === c.id)).toBe(true);
+  });
+
+  it('stops WhatsApp hand-offs when switched off', async () => {
+    const r = await search();
+    const own = r.json.offers.find((o: any) => o.provider_id === 'gracelink');
+    await call('PUT', '/api/admin/content/own_booking', { value: { enabled: false, whatsapp: '+966 55 043 0050', rules: [] } });
+    const g = await call('GET', `/api/go/${r.json.search_id}/${own.id}`, undefined, { auth: false });
+    expect(g.headers.get('location')).toMatch(/redirect-error/);
+    expect((await search()).json.offers.some((o: any) => o.own_booking)).toBe(false);
+  });
+});
+
+describe('KSA visa services via WhatsApp', () => {
+  const form = { service: 'exit_reentry_multiple', name: 'Ahmed Khan', phone: '+966 55 111 2222', iqama: '2123456789', nationality: 'Pakistan', duration_months: 3, travel_date: future(20), notes: 'Family trip', locale: 'en', consent: true };
+
+  it('is off by default and hides its setup from the public content', async () => {
+    expect((await call('GET', '/api/visa', undefined, { auth: false })).json).toMatchObject({ enabled: false, services: [] });
+    expect((await call('POST', '/api/visa/request', form, { auth: false })).status).toBe(404);
+    expect((await call('GET', '/api/content', undefined, { auth: false })).json.visa_setup).toBeUndefined();
+  });
+
+  it('validates and saves the setup, and lists active services publicly without the number', async () => {
+    const def = (await call('GET', '/api/admin/content')).json.visa_setup;
+    expect(def.services.map((s: any) => s.id)).toContain('exit_reentry_single');
+    expect((await call('PUT', '/api/admin/content/visa_setup', { value: { ...def, enabled: true, services: [...def.services, def.services[0]] } })).status).toBe(400);
+    expect((await call('PUT', '/api/admin/content/visa_setup', { value: { ...def, enabled: true, officialCheckUrl: 'http://insecure.example' } })).status).toBe(400);
+    const services = def.services.map((s: any) => (s.id === 'final_exit' ? { ...s, active: false } : s));
+    expect((await call('PUT', '/api/admin/content/visa_setup', { value: { ...def, enabled: true, whatsapp: '+966 55 563 0681', services } })).status).toBe(200);
+    const pub = await call('GET', '/api/visa', undefined, { auth: false });
+    expect(pub.json.enabled).toBe(true);
+    expect(pub.json.officialCheckUrl).toBe('https://vv.muqeem.sa/');
+    expect(pub.json.services.map((s: any) => s.id)).not.toContain('final_exit');
+    expect(pub.text).not.toContain('5630681');
+  });
+
+  it('sends the request to WhatsApp, keeps only the last 4 iqama digits, and checks the form', async () => {
+    expect((await call('POST', '/api/visa/request', { ...form, iqama: '123' }, { auth: false })).status).toBe(400);
+    expect((await call('POST', '/api/visa/request', { ...form, consent: false }, { auth: false })).status).toBe(400);
+    expect((await call('POST', '/api/visa/request', { ...form, website: 'spam' }, { auth: false })).status).toBe(400);
+    expect((await call('POST', '/api/visa/request', { ...form, service: 'final_exit' }, { auth: false })).status).toBe(404);
+    const r = await call('POST', '/api/visa/request', form, { auth: false });
+    expect(r.status).toBe(200);
+    expect(r.json.reference).toMatch(/^VS[A-Z0-9]{10}$/);
+    const u = new URL(r.json.whatsappUrl);
+    expect(u.origin + u.pathname).toBe('https://wa.me/966555630681');
+    const text = u.searchParams.get('text')!;
+    expect(text).toContain('Service: Exit/re-entry visa (multiple)');
+    expect(text).toContain('Iqama: 2123456789');
+    expect(text).toContain('Duration: 3 month(s)');
+    expect(text).toContain(`Reference: ${r.json.reference}`);
+    const row = await db.first<any>('SELECT * FROM visa_requests WHERE reference=?', r.json.reference);
+    expect(row).toMatchObject({ service_id: 'exit_reentry_multiple', name: 'Ahmed Khan', iqama_masked: '••••••6789', duration_months: 3, status: 'new' });
+    expect(JSON.stringify(row)).not.toContain('2123456789');
+    const ar = await call('POST', '/api/visa/request', { ...form, service: 'visa_status', iqama: '', locale: 'ar', duration_months: 6 }, { auth: false });
+    const arText = new URL(ar.json.whatsappUrl).searchParams.get('text')!;
+    expect(arText).toContain('الخدمة: الاستعلام عن حالة التأشيرة');
+    expect(arText).not.toContain('المدة'); // this service does not ask for a duration
+  });
+
+  it('lets the team track and delete requests', async () => {
+    const list = await call('GET', '/api/admin/visa-requests');
+    expect(list.json.requests).toHaveLength(2);
+    const id = list.json.requests.find((x: any) => x.service_id === 'exit_reentry_multiple').id;
+    expect((await call('PUT', `/api/admin/visa-requests/${id}`, { status: 'issued' })).status).toBe(400);
+    expect((await call('PUT', `/api/admin/visa-requests/${id}`, { status: 'done', note: 'Issued via Absher' })).status).toBe(200);
+    expect((await call('GET', '/api/admin/visa-requests?status=done')).json.requests[0]).toMatchObject({ id, team_note: 'Issued via Absher' });
+    expect((await call('GET', '/api/admin/analytics')).json.totals.visaRequests).toBe(2);
+    expect((await call('DELETE', `/api/admin/visa-requests/${id}`)).status).toBe(200);
+    expect((await call('GET', '/api/admin/visa-requests')).json.requests).toHaveLength(1);
+    const actions = (await call('GET', '/api/admin/audit')).json.audit.map((a: any) => a.action);
+    expect(actions).toEqual(expect.arrayContaining(['visa_request.updated', 'visa_request.deleted']));
+  });
+
+  it('rate-limits requests per visitor', async () => {
+    let last = 200;
+    for (let i = 0; i < 11; i++) last = (await call('POST', '/api/visa/request', form, { auth: false, headers: { 'cf-connecting-ip': '198.51.100.7' } })).status;
+    expect(last).toBe(429);
+  });
+});
+
+describe('Tamreer visa checks (Muqeem Visa Validity Portal)', () => {
+  const ip = (n: number) => ({ headers: { 'cf-connecting-ip': `198.51.100.${n}` } });
+  const visa = async () => (await call('GET', '/api/admin/content')).json.visa_setup;
+  const setTamreer = async (t: Record<string, unknown>) => {
+    const v = await visa();
+    expect((await call('PUT', '/api/admin/content/visa_setup', { value: { ...v, enabled: true, tamreer: { ...v.tamreer, ...t } } })).status).toBe(200);
+  };
+  const erCheck = { kind: 'er', base: 'iqamaNumber', number: '2000000000', crossCheckBy: 'passportNumber', crossValue: 'aa1234567' };
+
+  it('is off by default, with no keys', async () => {
+    const r = await call('GET', '/api/admin/tamreer');
+    expect(r.json.settings).toMatchObject({ enabled: false, environment: 'test', publicCheck: false, dailyLimit: 200 });
+    expect(r.json.secrets).toEqual({ appId: null, appKey: null });
+    expect(r.json.urls.er).toBe('https://vv.muqeem.sa/api/test/v1/integration/er/check');
+    expect((await call('GET', '/api/visa', undefined, { auth: false })).json.check).toBeNull();
+    expect((await call('POST', '/api/visa/check', { ...erCheck, consent: true }, { auth: false })).status).toBe(404);
+    expect((await call('POST', '/api/admin/tamreer/check', erCheck)).status).toBe(400);
+  });
+
+  it('stores the App ID and Key encrypted and write-only, and tests the sign-in', async () => {
+    expect((await call('PUT', '/api/admin/tamreer/secrets', { appId: TAMREER_MOCK_CREDS.appId, appKey: 'wrong-key-000' })).status).toBe(200);
+    const bad = await call('POST', '/api/admin/tamreer/test');
+    expect(bad.json).toMatchObject({ ok: false, http: 401 });
+    expect(bad.json.error).toContain('did not accept');
+    const saved = await call('PUT', '/api/admin/tamreer/secrets', { appKey: TAMREER_MOCK_CREDS.appKey });
+    expect(saved.json.secrets.appKey).toMatch(/^•+/);
+    expect(saved.text).not.toContain(TAMREER_MOCK_CREDS.appKey);
+    expect((await call('GET', '/api/admin/tamreer')).text).not.toContain(TAMREER_MOCK_CREDS.appKey);
+    const rows = await db.all<any>('SELECT * FROM app_secrets');
+    expect(JSON.stringify(rows)).not.toContain(TAMREER_MOCK_CREDS.appKey);
+    const ok = await call('POST', '/api/admin/tamreer/test');
+    expect(ok.json).toMatchObject({ ok: true, environment: 'test', tokenValidHours: 24 });
+    // test checks sign in on the production host (see tamreer.ts)
+    expect(tamreerCalls.at(-1)).toMatchObject({ path: '/api/v1/integration/authenticate', body: TAMREER_MOCK_CREDS });
+    const audit = (await call('GET', '/api/admin/audit')).json.audit;
+    expect(audit.find((a: any) => a.action === 'secret.set' && a.target_type === 'tamreer')).toBeTruthy();
+    expect(JSON.stringify(audit)).not.toContain(TAMREER_MOCK_CREDS.appKey);
+  });
+
+  it('runs a staff check with the full answer, reusing the token', async () => {
+    await setTamreer({ enabled: true });
+    tamreerCalls.length = 0;
+    const r = await call('POST', '/api/admin/tamreer/check', erCheck);
+    expect(r.status).toBe(200);
+    expect(r.json.result).toMatchObject({ kind: 'er', found: true, permittedToEnter: false, fullName: 'AHMED OMAR', passportNumber: 'AA1234567', status: { en: 'Expired', code: '1' }, type: { en: 'SINGLE' }, returnBefore: '2024-07-21', durationDays: 60 });
+    const check = tamreerCalls.find((x) => x.path.endsWith('/er/check'))!;
+    expect(check.path).toBe('/api/test/v1/integration/er/check');
+    expect(check.body).toEqual({ crossCheckBy: 'passportNumber', iqamaNumber: '2000000000', passportNumber: 'AA1234567' });
+    expect(check.auth).toBe('Bearer mock-tamreer-token');
+    tamreerCalls.length = 0;
+    const r2 = await call('POST', '/api/admin/tamreer/check', { kind: 'er', base: 'visaNumber', number: '10002', crossCheckBy: 'birthDate', crossValue: '1999-01-02' });
+    expect(r2.json.result).toMatchObject({ found: true, permittedToEnter: true, status: { en: 'Active' } });
+    expect(tamreerCalls.map((x) => x.path)).toEqual(['/api/test/v1/integration/er/check']); // no new sign-in
+  });
+
+  it('signs in again when Tamreer refuses a cached token', async () => {
+    tamreerCalls.length = 0;
+    tamreerRejectNextToken = true;
+    const r = await call('POST', '/api/admin/tamreer/check', { kind: 'visit', base: 'visaNumber', number: '20002', birthDate: '1980-01-01' });
+    expect(r.json.result).toMatchObject({ kind: 'visit', found: true, permittedToEnter: true, remainingDays: 90 });
+    expect(tamreerCalls.map((x) => x.path)).toEqual(['/api/test/v1/integration/visit/check', '/api/v1/integration/authenticate', '/api/test/v1/integration/visit/check']);
+  });
+
+  it('rejects bad details before calling Tamreer', async () => {
+    tamreerCalls.length = 0;
+    expect((await call('POST', '/api/admin/tamreer/check', { ...erCheck, number: '1234' })).status).toBe(400);
+    expect((await call('POST', '/api/admin/tamreer/check', { ...erCheck, crossCheckBy: 'iqamaNumber', crossValue: '2000000000' })).status).toBe(400);
+    expect((await call('POST', '/api/admin/tamreer/check', { kind: 'visit', base: 'borderID', number: '2000000000', birthDate: '1980-01-01' })).status).toBe(400);
+    expect((await call('POST', '/api/admin/tamreer/check', { ...erCheck, crossValue: '1999/01/01', crossCheckBy: 'birthDate' })).status).toBe(400);
+    expect(tamreerCalls).toHaveLength(0);
+  });
+
+  it('offers a limited public check that hides personal details', async () => {
+    expect((await call('GET', '/api/visa', undefined, { auth: false })).json.check).toBeNull();
+    await setTamreer({ publicCheck: true, perVisitorPerHour: 3 });
+    expect((await call('GET', '/api/visa', undefined, { auth: false })).json.check).toEqual({ followUpService: 'extend_exit_reentry' });
+    expect((await call('POST', '/api/visa/check', erCheck, { auth: false, ...ip(40) })).status).toBe(400); // no consent
+    expect((await call('POST', '/api/visa/check', { ...erCheck, consent: true, website: 'x' }, { auth: false, ...ip(40) })).status).toBe(400);
+    const r = await call('POST', '/api/visa/check', { kind: 'visit', base: 'borderID', number: '3000000001', birthDate: '1980-01-01', consent: true }, { auth: false, ...ip(40) });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(r.json.result).toMatchObject({ found: true, permittedToEnter: true, status: { en: 'Issued' }, expiryDate: '2030-04-01', remainingDays: 90 });
+    expect(r.text).not.toContain('Mohammed');
+    expect(r.text).not.toContain('CC1234567');
+    expect(r.text).not.toContain('1980-01-01');
+    const miss = await call('POST', '/api/visa/check', { ...erCheck, crossValue: 'ZZ9999999', consent: true }, { auth: false, ...ip(40) });
+    expect(miss.json.result).toMatchObject({ found: false, permittedToEnter: false });
+    expect((await call('POST', '/api/visa/check', { ...erCheck, consent: true }, { auth: false, ...ip(40) })).status).toBe(200); // 3rd this hour
+    expect((await call('POST', '/api/visa/check', { ...erCheck, consent: true }, { auth: false, ...ip(40) })).status).toBe(429); // 4th
+    expect((await call('POST', '/api/visa/check', { ...erCheck, consent: true }, { auth: false, ...ip(41) })).status).toBe(200);
+  });
+
+  it('logs checks with only the last 4 digits, and stops at the daily limit', async () => {
+    const log = (await call('GET', '/api/admin/tamreer/checks')).json.checks;
+    expect(log.length).toBeGreaterThanOrEqual(6);
+    expect(log.map((x: any) => x.source)).toEqual(expect.arrayContaining(['site', 'staff']));
+    const rows = JSON.stringify(await db.all('SELECT * FROM visa_checks'));
+    for (const secret of ['2000000000', '3000000001', 'AHMED', 'AA1234567', 'Mohammed']) expect(rows).not.toContain(secret);
+    expect(rows).toContain('••••0000');
+    expect((await call('GET', '/api/admin/analytics')).json.totals.visaChecks).toBeGreaterThanOrEqual(6);
+    await setTamreer({ dailyLimit: 1 });
+    const r = await call('POST', '/api/admin/tamreer/check', erCheck);
+    expect(r.status).toBe(429);
+    expect(r.json.error).toContain('daily limit');
+    expect((await call('POST', '/api/visa/check', { ...erCheck, consent: true }, { auth: false, ...ip(42) })).status).toBe(503);
+    await setTamreer({ dailyLimit: 200 });
+  });
+});

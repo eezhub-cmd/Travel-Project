@@ -1,0 +1,8 @@
+# Cloudflare Pages project config (used by `wrangler pages deploy` / Git integration)
+name = "gracelink-web"
+pages_build_output_dir = "./dist"
+compatibility_date = "2025-11-01"
+
+[[services]]
+binding = "API"
+service = "gracelink-api"

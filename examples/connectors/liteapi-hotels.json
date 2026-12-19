@@ -1,0 +1,69 @@
+{
+  "format": "gracelink-connector",
+  "formatVersion": 1,
+  "kind": "generic",
+  "builtin": null,
+  "definition": {
+    "schemaVersion": 1,
+    "name": "LiteAPI hotels",
+    "description": "LiteAPI (Nuitee) hotel rates, booked on your LiteAPI white-label site. Before switching on: save your LiteAPI key as secret api_key (sandbox keys start with sand_ or sandbox_), replace whitelabel.example.com in the deep link and allowed hosts with your white-label domain, and run Test request. Endpoint and fields from docs.liteapi.travel (POST /v3.0/hotels/rates).",
+    "category": "hotels",
+    "protocol": "rest",
+    "environment": "sandbox",
+    "baseUrls": { "sandbox": "https://api.liteapi.travel", "live": "https://api.liteapi.travel" },
+    "secrets": ["api_key"],
+    "auth": [
+      { "type": "api_key", "in": "header", "name": "X-API-Key", "secret": "api_key" }
+    ],
+    "headers": { "Accept": "application/json" },
+    "search": {
+      "method": "POST",
+      "path": "/v3.0/hotels/rates",
+      "query": {},
+      "headers": {},
+      "bodyType": "json",
+      "body": "{\n  \"iataCode\": \"{destination}\",\n  \"checkin\": \"{check_in}\",\n  \"checkout\": \"{check_out}\",\n  \"occupancies\": {occupancies|raw},\n  \"currency\": \"{currency}\",\n  \"guestNationality\": \"{country|default:SA}\",\n  \"includeHotelData\": true,\n  \"limit\": 100,\n  \"maxRatesPerHotel\": 5,\n  \"timeout\": 8\n}",
+      "pagination": { "type": "none", "pageSize": 50, "maxPages": 1, "startPage": 1 },
+      "polling": { "enabled": false }
+    },
+    "mapping": {
+      "format": "json",
+      "itemsPath": "$.data[*]",
+      "fields": {
+        "provider_offer_id": { "path": "hotelId" },
+        "price": { "path": "roomTypes[*].offerRetailRate..amount", "transforms": ["min"] },
+        "currency": { "path": "roomTypes[*].offerRetailRate..currency", "transforms": ["first", "upper"] },
+        "hotel_name": { "path": "$$.hotels[?(@.id == {{hotelId}})].name" },
+        "stars": { "path": "$$.hotels[?(@.id == {{hotelId}})].stars", "transforms": ["number"] },
+        "rating": { "path": "$$.hotels[?(@.id == {{hotelId}})].rating", "transforms": ["number"] },
+        "reviews": { "path": "$$.hotels[?(@.id == {{hotelId}})].review_count" },
+        "address": { "path": "$$.hotels[?(@.id == {{hotelId}})].address" },
+        "city": { "path": "$$.hotels[?(@.id == {{hotelId}})].city_name" },
+        "lat": { "path": "$$.hotels[?(@.id == {{hotelId}})].latitude" },
+        "lng": { "path": "$$.hotels[?(@.id == {{hotelId}})].longitude" },
+        "image": { "path": "$$.hotels[?(@.id == {{hotelId}})].main_photo" }
+      }
+    },
+    "deeplink": {
+      "template": "https://whitelabel.example.com/hotels/{provider_offer_id|urlencode}?checkin={check_in}&checkout={check_out}&occupancies={occupancies|base64|urlencode}&currency={currency}&language={locale}&clientReference={sub_id}&customTags=%7B%22CLICK_ID%22%3A%22{sub_id}%22%7D",
+      "params": {},
+      "allowedHosts": ["whitelabel.example.com"]
+    },
+    "limits": {
+      "rateLimit": { "requests": 60, "perSeconds": 60 },
+      "timeoutMs": 10000,
+      "retries": 0,
+      "cacheSeconds": 600,
+      "priority": 60,
+      "maxResponseBytes": 4000000,
+      "countries": [],
+      "currencies": []
+    },
+    "postback": {
+      "enabled": false,
+      "params": { "subId": "clientReference", "orderId": "bookingId", "amount": "price", "commission": "commission", "currency": "currency", "status": "status" },
+      "statusMap": {}
+    },
+    "multiCity": "unsupported"
+  }
+}

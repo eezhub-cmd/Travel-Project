@@ -1,0 +1,6 @@
+/* Animated GraceLink emblem (src/lib/logo-mark.ts). Shared by the site and the admin panel. */
+.glm { display: block; height: auto; overflow: visible; flex: none; }
+.glm-spin { animation: glm-spin 60s linear infinite; will-change: transform; }
+/* One full turn = one strip width (288 viewBox units). Moving right = west to east. */
+@keyframes glm-spin { from { transform: translateX(0); } to { transform: translateX(288px); } }
+@media (prefers-reduced-motion: reduce) { .glm-spin { animation: none; } }

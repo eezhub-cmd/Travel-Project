@@ -1,0 +1,114 @@
+---
+import { makeT, localePath, type Locale } from '../lib/i18n';
+import { getContent } from '../lib/build-data';
+import { CATEGORIES } from '@gracelink/core/schema';
+
+interface Props { locale: Locale; compact?: boolean; origin?: string; destination?: string }
+const { locale, compact = false, origin = '', destination = '' } = Astro.props;
+const content = await getContent();
+const t = makeT(locale, content.translations?.[locale] || {});
+const icons: Record<string, string> = { flights: '✈', hotels: '🏨', cars: '🚗', tours: '🧭', insurance: '🛡', esim: '📶', transfers: '🚐', other: '✦' };
+const action = localePath(locale, '/search/');
+---
+<form class="search-card" data-search-form action={action} method="get" novalidate data-compact={compact ? '1' : undefined}>
+  <div class="tabs" role="tablist" aria-label={t('form.search')}>
+    {CATEGORIES.map((c) => (
+      <button type="button" role="tab" data-cat={c} aria-selected={c === 'flights' ? 'true' : 'false'} hidden={c !== 'flights'}>
+        <span aria-hidden="true">{icons[c]}</span>{t(`tab.${c}` as any)}
+      </button>
+    ))}
+  </div>
+  <input type="hidden" name="category" value="flights" />
+
+  <!-- flights -->
+  <div data-panel="flights">
+    <div class="trip-types" role="group" aria-label={t('form.roundtrip')}>
+      <button type="button" class="chip" data-trip="round" aria-pressed="true">{t('form.roundtrip')}</button>
+      <button type="button" class="chip" data-trip="oneway" aria-pressed="false">{t('form.oneway')}</button>
+      <button type="button" class="chip" data-trip="multi" aria-pressed="false">{t('form.multicity')}</button>
+      <input type="hidden" name="trip" value="round" />
+    </div>
+    <div class="fields flights" data-simple>
+      <div class="od">
+        <div class="field" data-ac="place">
+          <label for="f-from">{t('form.from')}</label>
+          <input id="f-from" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" placeholder={locale === 'ar' ? 'الرياض (RUH)' : 'Riyadh (RUH)'} data-ac-input value={origin} />
+          <input type="hidden" name="from" data-ac-code value={origin} />
+        </div>
+        <button type="button" class="swap" data-swap aria-label={t('form.swap')}>⇄</button>
+        <div class="field" data-ac="place">
+          <label for="f-to">{t('form.to')}</label>
+          <input id="f-to" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" placeholder={t('form.where')} data-ac-input value={destination} />
+          <input type="hidden" name="to" data-ac-code value={destination} />
+        </div>
+      </div>
+      <div class="field"><label for="f-depart">{t('form.depart')}</label><input id="f-depart" type="date" name="depart" required /></div>
+      <div class="field" data-return><label for="f-return">{t('form.return')}</label><input id="f-return" type="date" name="return" /></div>
+      <div class="field" data-pax>
+        <span class="lbl" id="pax-lbl">{t('form.travellers')}</span>
+        <button type="button" class="val" data-pax-toggle aria-haspopup="dialog" aria-expanded="false" aria-labelledby="pax-lbl"></button>
+        <div class="popover" role="dialog" aria-label={t('form.travellers')} hidden data-pax-pop>
+          <div class="stepper"><span>{t('form.adults')}</span><span class="ctrl"><button type="button" data-step="adults:-1" aria-label="−">−</button><output data-count="adults">1</output><button type="button" data-step="adults:1" aria-label="+">+</button></span></div>
+          <div class="stepper"><span>{t('form.children')}</span><span class="ctrl"><button type="button" data-step="children:-1" aria-label="−">−</button><output data-count="children">0</output><button type="button" data-step="children:1" aria-label="+">+</button></span></div>
+          <div class="stepper"><span>{t('form.infants')}</span><span class="ctrl"><button type="button" data-step="infants:-1" aria-label="−">−</button><output data-count="infants">0</output><button type="button" data-step="infants:1" aria-label="+">+</button></span></div>
+          <div class="field" style="margin-top:.5rem"><label for="f-cabin">{t('form.cabin')}</label>
+            <select id="f-cabin" name="cabin">
+              <option value="economy">{t('cabin.economy')}</option><option value="premium">{t('cabin.premium')}</option>
+              <option value="business">{t('cabin.business')}</option><option value="first">{t('cabin.first')}</option>
+            </select>
+          </div>
+          <button type="button" class="btn btn-navy" style="width:100%;margin-top:.75rem" data-pax-done>{t('form.done')}</button>
+        </div>
+        <input type="hidden" name="adults" value="1" /><input type="hidden" name="children" value="0" /><input type="hidden" name="infants" value="0" />
+      </div>
+      <button class="btn btn-gold search-btn" type="submit">{t('form.search')}</button>
+    </div>
+    <div class="legs" data-legs hidden>
+      <template data-leg-template>
+        <div class="leg">
+          <div class="od">
+            <div class="field" data-ac="place"><label>{t('form.from')}</label><input type="text" autocomplete="off" role="combobox" aria-expanded="false" data-ac-input /><input type="hidden" data-ac-code data-leg-from /></div>
+            <div class="field" data-ac="place"><label>{t('form.to')}</label><input type="text" autocomplete="off" role="combobox" aria-expanded="false" data-ac-input /><input type="hidden" data-ac-code data-leg-to /></div>
+          </div>
+          <div class="field"><label>{t('form.depart')}</label><input type="date" data-leg-date /></div>
+          <button type="button" class="link-btn" data-leg-remove>{t('form.removeLeg')}</button>
+        </div>
+      </template>
+      <div data-leg-list></div>
+      <div class="form-foot">
+        <button type="button" class="link-btn" data-leg-add>+ {t('form.addLeg')}</button>
+        <button class="btn btn-gold search-btn" type="submit">{t('form.search')}</button>
+      </div>
+    </div>
+    <div class="form-foot" data-flex-row>
+      <label class="check"><input type="checkbox" name="flex" value="1" /> {t('form.flexible')}</label>
+      <span class="powered">{t('results.poweredBy')}</span>
+    </div>
+  </div>
+
+  <!-- hotels + other categories -->
+  <div data-panel="stay" hidden>
+    <div class="fields hotels">
+      <div class="field" data-ac="city">
+        <label for="s-loc">{t('form.destination')}</label>
+        <input id="s-loc" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" placeholder={locale === 'ar' ? 'لندن' : 'London'} data-ac-input name="location" />
+        <input type="hidden" name="dest" data-ac-code />
+      </div>
+      <div class="field"><label for="s-in" data-lbl-in>{t('form.checkin')}</label><input id="s-in" type="date" name="checkin" /></div>
+      <div class="field"><label for="s-out" data-lbl-out>{t('form.checkout')}</label><input id="s-out" type="date" name="checkout" /></div>
+      <div class="field">
+        <label for="s-guests">{t('form.adults')} · {t('form.rooms')}</label>
+        <select id="s-guests" name="guests">
+          {[1, 2, 3, 4, 5, 6].map((a) => [1, 2, 3].map((r) => r <= a && <option value={`${a}:${r}`} selected={a === 2 && r === 1}>{a} {t('form.adults')} · {r} {t('form.rooms')}</option>))}
+        </select>
+      </div>
+      <button class="btn btn-gold search-btn" type="submit">{t('form.search')}</button>
+    </div>
+  </div>
+  <p class="notice" data-form-error hidden role="alert"></p>
+</form>
+
+<script>
+  import { initSearchForm } from '../scripts/search-form';
+  initSearchForm();
+</script>

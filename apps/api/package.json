@@ -1,0 +1,27 @@
+{
+  "name": "@gracelink/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --experimental-sqlite --import tsx dev/server.ts",
+    "dev:worker": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply gracelink --local",
+    "db:migrate:remote": "wrangler d1 migrations apply gracelink --remote",
+    "typecheck": "tsc -p .",
+    "mock": "node --import tsx dev/mock-provider.ts"
+  },
+  "dependencies": {
+    "@gracelink/core": "*",
+    "hono": "^4.7.0",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250101.0",
+    "@hono/node-server": "^2.1.13",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.19.0",
+    "wrangler": "^4.0.0"
+  }
+}

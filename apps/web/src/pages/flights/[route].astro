@@ -1,0 +1,10 @@
+---
+import RoutePage from '../../components/RoutePage.astro';
+import { allRoutes } from '../../lib/build-data';
+export async function getStaticPaths() {
+  const routes = await allRoutes();
+  return routes.map((r) => ({ params: { route: `${r.origin.toLowerCase()}-${r.destination.toLowerCase()}` }, props: { page: r } }));
+}
+const { page } = Astro.props;
+---
+<RoutePage locale="en" origin={page.origin} destination={page.destination} page={page} />

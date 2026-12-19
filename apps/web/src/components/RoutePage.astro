@@ -1,0 +1,61 @@
+---
+import Base from '../layouts/Base.astro';
+import SearchForm from './SearchForm.astro';
+import { makeT, localePath, type Locale } from '../lib/i18n';
+import { getContent, placeName, routePrices, SITE } from '../lib/build-data';
+
+interface Props { locale: Locale; origin: string; destination: string; page?: any }
+const { locale, origin, destination, page } = Astro.props;
+const content = await getContent();
+const t = makeT(locale, content.translations?.[locale] || {});
+const from = placeName(origin, locale);
+const to = placeName(destination, locale);
+const title = page?.title?.[locale] || t('route.title', { from, to });
+const description = page?.description?.[locale] || `${t('route.title', { from, to })} — ${t('hero.subtitle')}`;
+const prices = await routePrices(origin, destination, 'SAR');
+const monthFmt = new Intl.DateTimeFormat(locale === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const path = `/flights/${origin.toLowerCase()}-${destination.toLowerCase()}/`;
+const related = (content.popular_routes || []).filter((r: any) => (r.origin === origin || r.destination === destination) && !(r.origin === origin && r.destination === destination)).slice(0, 8);
+const jsonLd = {
+  '@context': 'https://schema.org', '@type': 'BreadcrumbList',
+  itemListElement: [
+    { '@type': 'ListItem', position: 1, name: 'GraceLink Travel', item: SITE + localePath(locale, '/') },
+    { '@type': 'ListItem', position: 2, name: title, item: SITE + localePath(locale, path) },
+  ],
+};
+---
+<Base locale={locale} path={path} title={title} description={description} jsonLd={jsonLd}>
+  <div class="page-hero">
+    <div class="container">
+      <p class="kicker">{origin} → {destination}</p>
+      <h1>{title}</h1>
+      <p class="prose" style="opacity:.85">{description}</p>
+    </div>
+  </div>
+  <div class="container search-wrap" style="margin-top:-40px">
+    <SearchForm locale={locale} origin={origin} destination={destination} />
+  </div>
+  {prices.months.some((m) => m.price) && (
+    <section class="block container">
+      <div class="section-head"><h2>{t('route.cheapest')}</h2></div>
+      <ul class="route-list">
+        {prices.months.map((m) => (
+          <li><a href={`${localePath(locale, '/search/')}?category=flights&trip=round&from=${origin}&to=${destination}&depart=${m.month}-15&return=${m.month}-22&adults=1&flex=1`}>
+            <span>{monthFmt.format(new Date(m.month + '-01T12:00:00Z'))}</span>
+            <span class="p">{m.price ? `${t('home.from')} ${Math.round(m.price)} ${prices.currency}` : '—'}</span>
+          </a></li>
+        ))}
+      </ul>
+      <p class="powered" style="margin-top:.75rem">{t('results.cached')}</p>
+    </section>
+  )}
+  {page?.body?.[locale] && <section class="block container prose"><p>{page.body[locale]}</p></section>}
+  {related.length > 0 && (
+    <section class="block container">
+      <div class="section-head"><h2>{t('home.popular')}</h2></div>
+      <ul class="route-list">
+        {related.map((r: any) => <li><a href={localePath(locale, `/flights/${r.origin.toLowerCase()}-${r.destination.toLowerCase()}/`)}><span>{placeName(r.origin, locale)} → {placeName(r.destination, locale)}</span></a></li>)}
+      </ul>
+    </section>
+  )}
+</Base>

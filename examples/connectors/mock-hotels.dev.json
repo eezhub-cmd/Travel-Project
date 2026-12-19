@@ -1,0 +1,167 @@
+{
+  "format": "gracelink-connector",
+  "formatVersion": 1,
+  "kind": "generic",
+  "builtin": null,
+  "definition": {
+    "schemaVersion": 1,
+    "name": "Mock Hotels (local dev)",
+    "description": "Points at the local mock provider (npm run mock --workspace apps/api). Needs DEV_ALLOW_PRIVATE_NETWORK=true.",
+    "category": "hotels",
+    "protocol": "rest",
+    "environment": "sandbox",
+    "baseUrls": {
+      "sandbox": "http://localhost:8790",
+      "live": "http://localhost:8790"
+    },
+    "secrets": [
+      "api_key",
+      "api_secret"
+    ],
+    "auth": [
+      {
+        "type": "api_key",
+        "in": "header",
+        "name": "X-Api-Key",
+        "secret": "api_key"
+      },
+      {
+        "type": "signature",
+        "mode": "hash",
+        "algorithm": "sha256",
+        "stringToSign": "{secret:api_key}{secret:api_secret}{timestamp}",
+        "encoding": "hex",
+        "in": "header",
+        "name": "X-Signature"
+      }
+    ],
+    "headers": {
+      "Accept-Language": "{locale}"
+    },
+    "search": {
+      "method": "GET",
+      "path": "/v1/hotels/search",
+      "query": {
+        "city": "{location}",
+        "checkin": "{check_in}",
+        "checkout": "{check_out}",
+        "adults": "{adults}",
+        "rooms": "{rooms}",
+        "currency": "{currency}",
+        "page": "{page}",
+        "page_size": "{page_size}"
+      },
+      "headers": {},
+      "bodyType": "none",
+      "pagination": {
+        "type": "page",
+        "pageSize": 50,
+        "maxPages": 2,
+        "startPage": 1
+      },
+      "polling": {
+        "enabled": false
+      }
+    },
+    "mapping": {
+      "format": "json",
+      "itemsPath": "$.data.hotels",
+      "errorPath": "$.error.message",
+      "fields": {
+        "provider_offer_id": {
+          "path": "id"
+        },
+        "hotel_name": {
+          "path": "name"
+        },
+        "price": {
+          "path": "rate.total"
+        },
+        "currency": {
+          "path": "rate.currency",
+          "transforms": [
+            "upper"
+          ]
+        },
+        "price_per_night": {
+          "path": "rate.nightly"
+        },
+        "stars": {
+          "path": "category",
+          "transforms": [
+            "number"
+          ]
+        },
+        "rating": {
+          "path": "reviews.score",
+          "transforms": [
+            "scale_5_to_10"
+          ]
+        },
+        "reviews": {
+          "path": "reviews.count"
+        },
+        "address": {
+          "path": "address.line1"
+        },
+        "city": {
+          "path": "address.city"
+        },
+        "lat": {
+          "path": "geo.lat"
+        },
+        "lng": {
+          "path": "geo.lng"
+        },
+        "image": {
+          "path": "images[0].url"
+        },
+        "deeplink": {
+          "path": "booking_token"
+        }
+      }
+    },
+    "deeplink": {
+      "template": "https://www.example-hotels.com/book/{deeplink}?aid={affiliate_id}&label={sub_id}&lang={locale}",
+      "affiliateId": "YOUR_AFFILIATE_ID",
+      "params": {},
+      "allowedHosts": [
+        "example-hotels.com"
+      ]
+    },
+    "limits": {
+      "rateLimit": {
+        "requests": 60,
+        "perSeconds": 60
+      },
+      "timeoutMs": 6000,
+      "retries": 1,
+      "cacheSeconds": 900,
+      "priority": 50,
+      "maxResponseBytes": 2000000,
+      "countries": [],
+      "currencies": [
+        "SAR",
+        "GBP",
+        "USD"
+      ]
+    },
+    "postback": {
+      "enabled": true,
+      "params": {
+        "subId": "label",
+        "orderId": "booking_id",
+        "amount": "booking_value",
+        "commission": "commission",
+        "currency": "currency",
+        "status": "status"
+      },
+      "statusMap": {
+        "booked": "pending",
+        "stayed": "confirmed",
+        "cancelled": "cancelled"
+      }
+    },
+    "multiCity": "unsupported"
+  }
+}
