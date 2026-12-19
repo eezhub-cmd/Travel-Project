@@ -107,12 +107,18 @@ Build-time variables (Cloudflare Pages → Settings → Variables, or your shell
 
 **Home page film.** The home page opens with a film: a paper plane flies over an old city, through the souks and along the river at sunset. The page title is shown over the first frame, and the section stays pinned while scrolling plays the film. The menu bar steps aside during the film. At the end, the last frame stays still and slides up to fill the top half of the screen. The menu bar comes back over it, and the search box rises into the lower half, overlapping the frame's foot. From there the page scrolls normally, with frame, menu and search together forming the page's header. The three clips came from `1.zip`, `3.zip` and `2.zip` in the GRACE folder on Google Drive, in that order, because the end of 3 is the start of 2.
 
-- **Files:** `apps/web/public/journey/d/` holds about 6 MB of 848 px frames for desktops and tablets (every second frame). `apps/web/public/journey/m/` holds about 3 MB of 640 px frames for phones (every third frame). The frame counts are in `apps/web/src/lib/journey-manifest.json`. The code is in `apps/web/src/components/Journey.astro` and `apps/web/src/scripts/journey.ts`.
+Phones and tablets held upright get their own portrait film, from a 15-second video. It begins on a café terrace, then follows the river, passes under its bridges and ends in the sunset. Its captions follow the scenes: "Lift off at golden hour", "Glide along the river" and "Sail into the sunset". Screens held sideways get the landscape film.
+
+- **Files:** `apps/web/public/journey/d/` holds about 6 MB of 848 px frames for desktops and tablets (every second frame). `apps/web/public/journey/m/` holds about 2.3 MB of 478 × 850 portrait frames for screens held upright (every second frame, 184 in all). The frame counts are in `apps/web/src/lib/journey-manifest.json`. The code is in `apps/web/src/components/Journey.astro` and `apps/web/src/scripts/journey.ts`.
 - **Speed:** only the first frame is requested with the page. The other frames load after the page's load event, coarse to fine, so scrolling works early and gets smoother. Film or still banner is chosen before the first paint, so the layout never shifts.
 - **Fallback:** without JavaScript, with reduced motion or with Data Saver on, the top of the page is a still banner with the title and the search box right below it.
-- **Text:** the title and subtitle come from the CMS banner, or from `hero.*` in `apps/web/src/lib/i18n.ts`. The captions and "Scroll to explore" are `journey.*`. All of them can be overridden on the admin Translations page.
+- **Text:** the title and subtitle come from the CMS banner, or from `hero.*` in `apps/web/src/lib/i18n.ts`. The captions and "Scroll to explore" are `journey.*`; `journey.m1t` and `journey.m2t` are the first two caption titles of the portrait film. All of them can be overridden on the admin Translations page.
 - **Timing:** each clip takes one screen height of scrolling, and the landing takes half a screen (`.journey.is-live` in `global.css` and `LANDING` in `journey.ts`). `SLIDE` in `journey.ts` sets how far the frozen frame slides up.
-- **Replacing the film:** unpack the new PNG frame sequences into folders, then run `python3 tools/encode-journey.py <clip 1> <clip 2> <clip 3>` (it needs Pillow).
+- **Replacing the film:** unpack the new PNG frame sequences into folders, then run `python3 tools/encode-journey.py <clip 1> <clip 2> <clip 3>` (it needs Pillow). This also rebuilds the phone frames from the landscape clips.
+- **Replacing the portrait film:**
+  1. Extract its frames with `ffmpeg -i film.mp4 -start_number 0 <folder>/%03d.png`.
+  2. Run `python3 tools/encode-journey.py --mobile <folder> --cuts 72,264`.
+  3. `--cuts` sets the frame numbers where chapters two and three begin, each with its own caption.
 
 ## Deployment
 

@@ -8,7 +8,7 @@
  * Kept light on purpose:
  * - frames are fetched only after the page's load event, coarse to fine (every 16th frame first,
  *   then the gaps), so scrolling works early with the nearest loaded frame;
- * - phones get smaller frames, and fewer of them;
+ * - screens held upright get the portrait film, which has smaller frames and fewer of them;
  * - drawing happens at most once per animation frame, and only while the section is on screen;
  * - reduced motion, Data Saver or no IntersectionObserver: the still banner stays, nothing loads
  *   (decided before the first paint by the inline script in Journey.astro).
@@ -34,7 +34,8 @@ export function initJourney(root: HTMLElement): void {
   if (!pin || !stage || !canvas || !ctx) { root.classList.remove('is-live'); return; }
 
   const manifest = JSON.parse(root.dataset.manifest || '{}') as Manifest;
-  const key: 'd' | 'm' = Math.max(innerWidth, innerHeight) < 900 ? 'm' : 'd';
+  // portrait film for screens held upright, landscape film otherwise (chosen once, before the first paint)
+  const key: 'd' | 'm' = root.classList.contains('is-portrait') ? 'm' : 'd';
   const size = manifest[key];
   const urls: string[] = [];
   const starts: number[] = []; // first frame index of each chapter
