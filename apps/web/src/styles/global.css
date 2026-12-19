@@ -324,9 +324,7 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
    frame slides up; the search card overlaps the frame's foot. */
 .journey.is-live ~ .journey-landing { margin-top: -50vh; margin-top: -50svh; }
 .journey.is-live ~ .journey-landing .search-wrap { margin-top: -64px; }
-/* Portrait phones: the film as a wide band, so the plane is not cropped away */
-@media (orientation: portrait) {
-  .journey.is-live .journey-poster, .journey.is-live .journey-canvas { height: min(100%, 92vw); }
-  .journey.is-live .journey-shade { background: linear-gradient(180deg, var(--night) 0%, rgba(7,11,26,.55) 27%, transparent 36%, transparent 64%, rgba(7,11,26,.55) 73%, var(--night) 100%); }
-}
+/* Screens held upright play the portrait film (m); caption titles follow the film shown */
+.journey .cap-m, .journey.is-portrait .cap-d { display: none; }
+.journey.is-portrait .cap-m { display: inline; }
 @media (prefers-reduced-motion: reduce) { .journey-hint span { animation: none; } }

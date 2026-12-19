@@ -107,14 +107,22 @@ Build-time variables (Cloudflare Pages → Settings → Variables, or your shell
 
 **Home page film.** The home page opens with a film: a paper plane flies over an old city, through the souks and along the river at sunset. The page title is shown over the first frame, and the section stays pinned while scrolling plays the film. The menu bar steps aside during the film. At the end, the last frame stays still and slides up to fill the top half of the screen. The menu bar comes back over it, and the search box rises into the lower half, overlapping the frame's foot. From there the page scrolls normally, with frame, menu and search together forming the page's header. The three clips came from `1.zip`, `3.zip` and `2.zip` in the GRACE folder on Google Drive, in that order, because the end of 3 is the start of 2.
 
-- **Files:** `apps/web/public/journey/d/` holds about 6 MB of 848 px frames for desktops and tablets (every second frame). `apps/web/public/journey/m/` holds about 3 MB of 640 px frames for phones (every third frame). The frame counts are in `apps/web/src/lib/journey-manifest.json`. The code is in `apps/web/src/components/Journey.astro` and `apps/web/src/scripts/journey.ts`.
+Phones and tablets held upright get their own portrait film, from a 15-second video. It begins on a café terrace, then follows the river, passes under its bridges and ends in the sunset. Its captions follow the scenes: "Lift off at golden hour", "Glide along the river" and "Sail into the sunset". Screens held sideways get the landscape film.
+
+- **Files:** `apps/web/public/journey/d/` holds about 6 MB of 848 px frames for desktops and tablets (every second frame). `apps/web/public/journey/m/` holds about 2.3 MB of 478 × 850 portrait frames for screens held upright (every second frame, 184 in all). The frame counts are in `apps/web/src/lib/journey-manifest.json`. The code is in `apps/web/src/components/Journey.astro` and `apps/web/src/scripts/journey.ts`.
 - **Speed:** only the first frame is requested with the page. The other frames load after the page's load event, coarse to fine, so scrolling works early and gets smoother. Film or still banner is chosen before the first paint, so the layout never shifts.
 - **Fallback:** without JavaScript, with reduced motion or with Data Saver on, the top of the page is a still banner with the title and the search box right below it.
-- **Text:** the title and subtitle come from the CMS banner, or from `hero.*` in `apps/web/src/lib/i18n.ts`. The captions and "Scroll to explore" are `journey.*`. All of them can be overridden on the admin Translations page.
+- **Text:** the title and subtitle come from the CMS banner, or from `hero.*` in `apps/web/src/lib/i18n.ts`. The captions and "Scroll to explore" are `journey.*`; `journey.m1t` and `journey.m2t` are the first two caption titles of the portrait film. All of them can be overridden on the admin Translations page.
 - **Timing:** each clip takes one screen height of scrolling, and the landing takes half a screen (`.journey.is-live` in `global.css` and `LANDING` in `journey.ts`). `SLIDE` in `journey.ts` sets how far the frozen frame slides up.
-- **Replacing the film:** unpack the new PNG frame sequences into folders, then run `python3 tools/encode-journey.py <clip 1> <clip 2> <clip 3>` (it needs Pillow).
+- **Replacing the film:** unpack the new PNG frame sequences into folders, then run `python3 tools/encode-journey.py <clip 1> <clip 2> <clip 3>` (it needs Pillow). This also rebuilds the phone frames from the landscape clips.
+- **Replacing the portrait film:**
+  1. Extract its frames with `ffmpeg -i film.mp4 -start_number 0 <folder>/%03d.png`.
+  2. Run `python3 tools/encode-journey.py --mobile <folder> --cuts 72,264`.
+  3. `--cuts` sets the frame numbers where chapters two and three begin, each with its own caption.
 
 ## Deployment
+
+The test server is already running; see [Test server (staging)](#test-server-staging). The steps below set up production.
 
 ### 1. Backend: Cloudflare Worker + D1
 
@@ -164,6 +172,34 @@ Add your custom domain to the Pages project, open `https://<domain>/admin/`, ent
 7. **LiteAPI hotels** (optional): import `examples/connectors/liteapi-hotels.json`. See [LiteAPI hotels](#liteapi-hotels).
 
 Updating an existing deployment: run `npm run db:migrate:remote` in `apps/api` before `npm run deploy`, so new migrations (such as `0002_own_booking.sql`, `0003_visa_requests.sql` and `0004_tamreer.sql`) are applied.
+
+## Test server (staging)
+
+A live test copy of the whole platform runs on Cloudflare, separate from production. It rebuilds by itself on every push to any branch except `main`.
+
+| Part | Where | What it uses |
+| --- | --- | --- |
+| Site | `https://claude-gracious-feynman-8ixz.gracelink-web.pages.dev` (Pages project `gracelink-web`, preview deployments) | `[env.preview]` in `apps/web/wrangler.toml` binds `/api` to the staging Worker |
+| Admin | the site's `/admin/` | first run asks for the staging `SETUP_TOKEN` |
+| Backend | `https://gracelink-api-staging.gracelink.workers.dev` (Worker `gracelink-api-staging`) | `env.staging` in `apps/api/wrangler.jsonc` |
+| Database | D1 `gracelink-staging` (Western Europe) | its own data: connectors, keys, users, clicks and content are not shared with production |
+
+How it works:
+
+- **Site builds (Cloudflare Pages Git integration):**
+  - Root directory `apps/web`, build command `cd ../.. && npm ci && npm run build:web`, output `dist`.
+  - Every branch except `main` gets a preview deployment. The address is the branch name shortened to 28 characters, followed by `.gracelink-web.pages.dev`.
+  - Production deployments of `main` are switched off until production is set up.
+- **Backend builds (Workers Builds):** the trigger "Staging (every branch except main)" runs `npm ci` and then `npm run deploy:staging` (in `apps/api`). That applies new database migrations first, then deploys.
+- **Test-site builds stay out of search engines:** a Pages build of any branch other than `PRODUCTION_BRANCH` (default `main`) adds `noindex` to every page, serves a `robots.txt` that blocks everything, and reads its build data from the staging API. `SITE_NOINDEX=1` does the same for any other build. Cloudflare also sends `X-Robots-Tag: noindex` on preview addresses.
+- **Secrets:** the staging Worker has its own `ENCRYPTION_KEY`, `IP_HASH_SALT` and `SETUP_TOKEN`, set on Cloudflare only. Keys saved in the staging admin can't be read by production, and the reverse is true too.
+- **Your current live site isn't touched:** the `gracelink-website` Worker and your DNS are left alone.
+
+Deploying by hand instead (needs `npx wrangler login`): `npm run deploy:staging --workspace apps/api` for the backend, and `SITE_NOINDEX=1 API_BUILD_URL=https://gracelink-api-staging.gracelink.workers.dev npm run build:web && cd apps/web && npx wrangler pages deploy dist --project-name gracelink-web --branch staging` for the site.
+
+Testing from another branch: its site address will differ. Change `PUBLIC_SITE_URL` in `env.staging` (used for click-tracking redirects and postback links) if you want that branch to be the main test site.
+
+Want the test site private? In the Pages project, under Settings → General → Access policy, switch on Cloudflare Access for preview deployments. Only people you allow by email can then open it.
 
 ## GraceLink fares: flights issued by your team, booked over WhatsApp
 

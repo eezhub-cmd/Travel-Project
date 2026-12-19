@@ -53,4 +53,7 @@ export async function allRoutes(): Promise<{ origin: string; destination: string
   return [...map.values()];
 }
 
+/** True for test-site builds: every page gets noindex and robots.txt disallows everything. */
+export const NOINDEX_SITE = (process.env.SITE_NOINDEX || '') === '1';
+
 export const SITE = (import.meta.env.SITE || process.env.SITE_URL || 'https://gracelinktravel.com').replace(/\/$/, '');

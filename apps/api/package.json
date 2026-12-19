@@ -9,6 +9,7 @@
     "deploy": "wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply gracelink --local",
     "db:migrate:remote": "wrangler d1 migrations apply gracelink --remote",
+    "deploy:staging": "wrangler d1 migrations apply DB --remote --env staging && wrangler deploy --env staging",
     "typecheck": "tsc -p .",
     "mock": "node --import tsx dev/mock-provider.ts"
   },
