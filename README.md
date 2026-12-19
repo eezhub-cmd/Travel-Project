@@ -105,6 +105,15 @@ Build-time variables (Cloudflare Pages → Settings → Variables, or your shell
 | `gracelink-logo.png` | Still logo for search engines (structured data) |
 | `favicon-32.png`, `favicon-192.png`, `apple-touch-icon.png` | Browser tab and home-screen icons |
 
+**Scroll journey.** Below the search box on the home page, a paper plane flies over an old city, through the souks and along the river at sunset. The section stays pinned while the visitor scrolls, and the scroll position picks the frame. The three clips came from `1.zip`, `3.zip` and `2.zip` in the GRACE folder on Google Drive, in that order, because the end of 3 is the start of 2.
+
+- **Files:** `apps/web/public/journey/d/` holds about 6 MB of 848 px frames for desktops and tablets (every second frame). `apps/web/public/journey/m/` holds about 3 MB of 640 px frames for phones (every third frame). The frame counts are in `apps/web/src/lib/journey-manifest.json`.
+- **Speed:** nothing downloads until the page has finished loading and the visitor is within a screen of the section. Frames then load coarse to fine, so scrolling works early and gets smoother. The headline stays the largest element on first paint, and the section causes no layout shift.
+- **Fallback:** without JavaScript, with reduced motion or with Data Saver on, the section shows three stills with their captions instead.
+- **Captions:** the text is in `journey.*` in `apps/web/src/lib/i18n.ts` (English and Arabic). The admin Translations page can override it like any other text.
+- **Changing the length:** each clip takes 130% of the screen height to scroll through (`.journey.is-live` in `global.css`).
+- **Replacing the film:** unpack the new PNG frame sequences into folders, then run `python3 tools/encode-journey.py <clip 1> <clip 2> <clip 3>` (it needs Pillow).
+
 ## Deployment
 
 ### 1. Backend: Cloudflare Worker + D1

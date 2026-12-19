@@ -1,0 +1,53 @@
+---
+/**
+ * Scroll journey: a paper plane flies over an old city, through the souks and along the
+ * river at sunset. While the section is pinned, scrolling scrubs through the frames on a
+ * canvas (src/scripts/journey.ts). Frames: public/journey/{d,m}/{chapter}/NNN.webp,
+ * counts in src/lib/journey-manifest.json.
+ * Without JavaScript, with reduced motion or with Data Saver on, it shows three stills instead.
+ */
+import manifest from '../lib/journey-manifest.json';
+import { makeT, type Locale } from '../lib/i18n';
+
+interface Props { locale: Locale; t: ReturnType<typeof makeT> }
+const { t } = Astro.props;
+const chapters = [
+  { title: t('journey.c1t'), text: t('journey.c1') },
+  { title: t('journey.c2t'), text: t('journey.c2') },
+  { title: t('journey.c3t'), text: t('journey.c3') },
+];
+const pad = (n: number) => String(n).padStart(3, '0');
+// still for each chapter: a frame about 40% of the way through
+const still = (i: number) => `/journey/d/${i + 1}/${pad(Math.round(manifest.d.frames[i] * 0.4))}.webp`;
+---
+<section class="journey" data-journey data-manifest={JSON.stringify(manifest)} aria-label={t('journey.label')} style={`--chapters:${chapters.length}`}>
+  <div class="journey-pin">
+    <img class="journey-poster" src={`/journey/d/1/000.webp`} alt="" width={manifest.d.width} height={manifest.d.height} loading="lazy" decoding="async" />
+    <canvas class="journey-canvas" aria-hidden="true"></canvas>
+    <div class="journey-shade" aria-hidden="true"></div>
+    <div class="container journey-copy">
+      <p class="journey-kicker">{t('journey.kicker')}</p>
+      {chapters.map((c, i) => (
+        <div class="journey-cap" data-cap={i}>
+          <h2>{c.title}</h2>
+          <p>{c.text}</p>
+        </div>
+      ))}
+    </div>
+    <a class="btn btn-gold journey-cta" href="#search">{t('journey.cta')}</a>
+    <div class="journey-progress" aria-hidden="true"><span></span></div>
+  </div>
+  <ol class="journey-stills container">
+    {chapters.map((c, i) => (
+      <li>
+        <img src={still(i)} alt="" width={manifest.d.width} height={manifest.d.height} loading="lazy" decoding="async" />
+        <div><h2>{c.title}</h2><p>{c.text}</p></div>
+      </li>
+    ))}
+  </ol>
+</section>
+
+<script>
+  import { initJourney } from '../scripts/journey';
+  document.querySelectorAll<HTMLElement>('[data-journey]').forEach(initJourney);
+</script>
