@@ -5,7 +5,8 @@
  * It is plain SVG, shared by the site (Astro) and the admin panel (Preact):
  * - the land is a seamless 360° strip (brand/earth-*.webp) slid inside a circular
  *   clip with a CSS transform, so the spin runs on the compositor;
- * - the plane follows the orbit with SVG animateMotion. One copy of it is drawn
+ * - the plane follows the orbit with SVG animateMotion, its trail streaming out behind it
+ *   (dashed strokes on the same path, on the same clock). One copy of both is drawn
  *   behind the globe (clipped to outside the disc) and one in front (clipped to the
  *   near half of the orbit), so it disappears behind the globe and comes back.
  * Visitors who prefer reduced motion get the still logo (see pauseLogoMarks).
@@ -30,8 +31,14 @@ const arc = (ry: number, sweep: 0 | 1, to: string) => `A${ORX} ${ry} ${TILT} 0 $
 
 // Starts at the right end (the plane's place in the logo), goes behind the globe, then round the front.
 const ORBIT = `M${RIGHT} ${arc(ORY, 0, LEFT)} ${arc(ORY, 0, RIGHT)}`;
-// The swoosh: the near half of the orbit as a crescent, thickest in front of the globe.
-const SWOOSH = `M${LEFT} ${arc(ORY, 0, RIGHT)} ${arc(ORY - 8, 1, LEFT)}Z`;
+// The trail (the logo's swoosh) streams out behind the plane: stacked strokes along the orbit,
+// each ending at the plane. The short ones are thick and the long ones thin, so the trail tapers;
+// their translucency adds up, so it is solid at the plane and fades towards its end.
+// Lengths are in pathLength units (the orbit = 1000); the plane and the trail share one clock.
+const DUR = '16s';
+const TRAIL: Array<[length: number, width: number]> = [[480, 0.8], [410, 1.6], [340, 2.4], [270, 3.2], [200, 4], [135, 4.8], [70, 5.6]];
+const trail = () => TRAIL.map(([len, w]) => `<path d="${ORBIT}" pathLength="1000" fill="none" stroke="url(#ID-sw)" stroke-width="${w}" stroke-opacity=".5" stroke-dasharray="${len} ${1000 - len}" stroke-dashoffset="${len}">`
+  + `<animate attributeName="stroke-dashoffset" values="${len};${len - 1000}" dur="${DUR}" repeatCount="indefinite"/></path>`).join('');
 // Everything on the viewer's side of the orbit's long axis.
 const NEAR_SIDE = `M${pt(-400, 0)} L${pt(400, 0)} L${pt(400, 400)} L${pt(-400, 400)}Z`;
 const OUTSIDE_GLOBE = `M-40 -40H236V168H-40Z M${CX - R} ${CY}a${R} ${R} 0 1 0 ${2 * R} 0a${R} ${R} 0 1 0 ${-2 * R} 0Z`;
@@ -61,8 +68,8 @@ const PALETTE = {
 export function logoMarkSvg(variant: LogoVariant, id: string, className = ''): string {
   const p = PALETTE[variant];
   const plane = () => `<g><image href="${p.plane}" x="${-PLANE_W / 2}" y="${-PLANE_H / 2}" width="${PLANE_W}" height="${PLANE_H}">`
-    + `<animateTransform attributeName="transform" type="scale" values="1;.78;1;1.12;1" keyTimes="0;.25;.5;.75;1" dur="16s" repeatCount="indefinite"/></image>`
-    + `<animateMotion dur="16s" repeatCount="indefinite" rotate="auto"><mpath href="#ID-orbit"/></animateMotion></g>`;
+    + `<animateTransform attributeName="transform" type="scale" values="1;.78;1;1.12;1" keyTimes="0;.25;.5;.75;1" dur="${DUR}" repeatCount="indefinite"/></image>`
+    + `<animateMotion dur="${DUR}" repeatCount="indefinite" rotate="auto"><mpath href="#ID-orbit"/></animateMotion></g>`;
   const svg = `<svg class="glm ${className}" viewBox="0 0 196 128" aria-hidden="true" focusable="false">
   <defs>${p.defs}
     <path id="ID-orbit" d="${ORBIT}"/>
@@ -70,7 +77,7 @@ export function logoMarkSvg(variant: LogoVariant, id: string, className = ''): s
     <clipPath id="ID-out"><path clip-rule="evenodd" d="${OUTSIDE_GLOBE}"/></clipPath>
     <clipPath id="ID-near"><path d="${NEAR_SIDE}"/></clipPath>
   </defs>
-  <g clip-path="url(#ID-out)">${plane()}</g>
+  <g clip-path="url(#ID-out)">${trail()}${plane()}</g>
   ${p.ocean}
   <g clip-path="url(#ID-disc)"><g class="glm-spin">
     <image href="${p.land}" x="${stripX - STRIP_W}" y="${CY - R}" width="${STRIP_W}" height="${STRIP_H}" preserveAspectRatio="none"/>
@@ -78,8 +85,7 @@ export function logoMarkSvg(variant: LogoVariant, id: string, className = ''): s
   </g></g>
   <circle cx="${CX}" cy="${CY}" r="${R}" fill="url(#ID-sh)"/>
   ${p.rim}
-  <path d="${SWOOSH}" fill="url(#ID-sw)"/>
-  <g clip-path="url(#ID-near)">${plane()}</g>
+  <g clip-path="url(#ID-near)">${trail()}${plane()}</g>
 </svg>`;
   return svg.replace(/ID-/g, `${id}-`);
 }
