@@ -4,18 +4,19 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
 import {
   blankDefinition, maskText, CATEGORIES, NORMALIZED_FIELDS, TRANSFORMS, REQUEST_VARS, GenericConnector, sampleQuery,
-  OwnBookingSchema, OwnFaresSchema, OWN_PROVIDER_ID, OWN_PROVIDER_NAME, VisaSetupSchema,
+  OwnBookingSchema, OwnFaresSchema, OWN_PROVIDER_ID, OWN_PROVIDER_NAME, VisaSetupSchema, VisaCheckSchema, tamreerUrls,
   type ParsedResponse, type SearchQuery,
 } from '@gracelink/core';
 import type { AppContext } from './platform';
 import {
-  audit, buildAdapter, BuiltinTravelpayoutsSchema, CONTENT_KEYS, createConnector, definitionSecrets, getAllContent, getConnector,
+  audit, buildAdapter, BuiltinTravelpayoutsSchema, CONTENT_KEYS, createConnector, definitionSecrets, getAllContent, getConnector, getContent,
   getPrivateSetting, getSettings, listConnectors, listSecretHints, loadSecrets, now, saveSettings, setContent, setPrivateSetting,
   setSecret, SettingsSchema, updateConnectorDefinition, validateConnectorInput, type ConnectorRow, type ContentKey,
 } from './repo';
 import { allowPrivate, makeContext, rateLimitAllow, writeProviderLogs } from './search';
 import { decryptSecret, encryptSecret, hashIp, hashPassword, randomToken, sha256Hex, shortId, timingSafeEqual, verifyPassword } from './security';
 import { SearchInput } from './routes-public';
+import { deleteAppSecret, setAppSecret, TAMREER_SECRETS, tamreerCheck, tamreerHints, tamreerSignIn } from './tamreer';
 
 type Role = 'super_admin' | 'manager' | 'viewer';
 interface SessionUser { id: string; email: string; name: string | null; role: Role; csrf: string; sessionHash: string }
@@ -444,7 +445,7 @@ adminRoutes.get('/analytics', async (c) => {
   const wWhere = kWhere.replace("channel='partner'", "channel='whatsapp'");
   const vWhere = `v.created_at BETWEEN ? AND ?${cf ? ' AND v.connector_id=?' : ''}${route ? ' AND k.route=?' : ''}`;
   const vArgs = [from, to, ...(cf ? [cf] : []), ...(route ? [route] : [])];
-  const [searches, clicks, failed, conv, byConnector, convByConnector, byRoute, convByRoute, dailyS, dailyK, dailyV, perf, wa, waByConnector, waIssued, visa] = await Promise.all([
+  const [searches, clicks, failed, conv, byConnector, convByConnector, byRoute, convByRoute, dailyS, dailyK, dailyV, perf, wa, waByConnector, waIssued, visa, vchecks] = await Promise.all([
     app.db.first<{ n: number }>(`SELECT COUNT(*) AS n FROM searches WHERE ${sWhere}`, ...sArgs),
     app.db.first<{ n: number }>(`SELECT COUNT(*) AS n FROM clicks WHERE status='redirected' AND ${kWhere}`, ...kArgs),
     app.db.first<{ n: number }>(`SELECT COUNT(*) AS n FROM clicks WHERE status='failed' AND ${kWhere}`, ...kArgs),
@@ -461,6 +462,7 @@ adminRoutes.get('/analytics', async (c) => {
     app.db.all<{ connector_id: string; n: number }>(`SELECT connector_id, COUNT(*) AS n FROM clicks WHERE status='redirected' AND ${wWhere} GROUP BY connector_id`, ...kArgs),
     app.db.first<{ n: number }>(`SELECT COUNT(*) AS n FROM clicks WHERE lead_status='issued' AND ${wWhere}`, ...kArgs),
     app.db.first<{ n: number }>('SELECT COUNT(*) AS n FROM visa_requests WHERE created_at BETWEEN ? AND ?', from, to),
+    app.db.first<{ n: number }>('SELECT COUNT(*) AS n FROM visa_checks WHERE http_status IS NOT NULL AND created_at BETWEEN ? AND ?', from, to),
   ]);
   const names: Record<string, string> = { [OWN_PROVIDER_ID]: `${OWN_PROVIDER_NAME} (own fares)`, ...Object.fromEntries((await listConnectors(app.db)).map((r) => [r.id, r.name])) };
   const ids = new Set([...byConnector.map((x) => x.connector_id), ...convByConnector.map((x) => x.connector_id), ...perf.map((x) => x.connector_id), ...waByConnector.map((x) => x.connector_id)]);
@@ -484,7 +486,7 @@ adminRoutes.get('/analytics', async (c) => {
   const k = clicks?.n ?? 0;
   return c.json({
     range: { from: new Date(from).toISOString().slice(0, 10), to: new Date(to).toISOString().slice(0, 10) },
-    totals: { searches: s, clicks: k, ctr: s ? k / s : 0, failedRedirects: failed?.n ?? 0, conversions: conv?.n ?? 0, commission: conv?.commission ?? 0, confirmedCommission: conv?.confirmed ?? 0, bookingValue: conv?.amount ?? 0, whatsappRequests: wa?.n ?? 0, whatsappIssued: waIssued?.n ?? 0, visaRequests: visa?.n ?? 0 },
+    totals: { searches: s, clicks: k, ctr: s ? k / s : 0, failedRedirects: failed?.n ?? 0, conversions: conv?.n ?? 0, commission: conv?.commission ?? 0, confirmedCommission: conv?.confirmed ?? 0, bookingValue: conv?.amount ?? 0, whatsappRequests: wa?.n ?? 0, whatsappIssued: waIssued?.n ?? 0, visaRequests: visa?.n ?? 0, visaChecks: vchecks?.n ?? 0 },
     connectors, routes, days,
     note: 'Commission is summed as reported by partners (mixed currencies are not converted).',
   });
@@ -545,6 +547,65 @@ adminRoutes.delete('/visa-requests/:id', role('manager'), async (c) => {
   if (!r.changes) return c.json({ error: 'Request not found' }, 404);
   await audit(app.db, c.get('user'), 'visa_request.deleted', 'visa_request', id, null);
   return c.json({ ok: true });
+});
+
+// ---------------- Tamreer (Muqeem visa checks) ----------------
+
+async function tamreerSettings(app: AppContext) {
+  const p = VisaSetupSchema.safeParse(await getContent(app.db, 'visa_setup'));
+  return (p.success ? p.data : VisaSetupSchema.parse({})).tamreer;
+}
+
+adminRoutes.get('/tamreer', async (c) => {
+  const app = c.get('app');
+  const s = await tamreerSettings(app);
+  const today = new Date(); today.setUTCHours(0, 0, 0, 0);
+  const n = await app.db.first<{ n: number }>("SELECT COUNT(*) AS n FROM visa_checks WHERE created_at>=? AND http_status IS NOT NULL", today.getTime());
+  return c.json({ settings: s, secrets: await tamreerHints(app.db), urls: tamreerUrls(s), checksToday: n?.n ?? 0 });
+});
+
+/** Write-only: App ID and App Key are encrypted and never returned. Empty string removes one. */
+adminRoutes.put('/tamreer/secrets', role('manager'), async (c) => {
+  const app = c.get('app');
+  const p = z.object({ appId: z.string().trim().max(200).optional(), appKey: z.string().trim().max(500).optional() }).safeParse(await c.req.json().catch(() => undefined));
+  if (!p.success || (p.data.appId === undefined && p.data.appKey === undefined)) return c.json({ error: 'Send appId and/or appKey' }, 400);
+  const user = c.get('user');
+  const changed: string[] = [];
+  for (const [field, name] of [['appId', TAMREER_SECRETS.appId], ['appKey', TAMREER_SECRETS.appKey]] as const) {
+    const v = p.data[field];
+    if (v === undefined) continue;
+    if (v === '') await deleteAppSecret(app.db, name); else await setAppSecret(app, name, v, user.id);
+    changed.push(`${name}${v === '' ? ' (removed)' : ''}`);
+  }
+  await audit(app.db, user, 'secret.set', 'tamreer', 'tamreer', { secrets: changed });
+  return c.json({ ok: true, secrets: await tamreerHints(app.db) });
+});
+
+/** Sign in only (no visa check), to confirm the App ID and App Key. */
+adminRoutes.post('/tamreer/test', role('manager'), async (c) => {
+  const app = c.get('app');
+  const s = await tamreerSettings(app);
+  const r = await tamreerSignIn(app, s, true);
+  await audit(app.db, c.get('user'), 'tamreer.sign_in_test', 'tamreer', 'tamreer', { environment: s.environment, ok: r.ok });
+  if (!r.ok) return c.json({ ok: false, error: r.error.message, http: r.error.http ?? null });
+  return c.json({ ok: true, environment: s.environment, tokenValidHours: Math.round(r.expiresInMs / 360_000) / 10 });
+});
+
+/** A staff check: the full answer, including name and passport, for the team helping a customer. */
+adminRoutes.post('/tamreer/check', role('manager'), async (c) => {
+  const app = c.get('app');
+  const s = await tamreerSettings(app);
+  if (!s.enabled) return c.json({ error: 'Switch Tamreer checks on first' }, 400);
+  const p = VisaCheckSchema.safeParse(await c.req.json().catch(() => undefined));
+  if (!p.success) return c.json({ error: 'Please check the details', issues: issues(p.error) }, 400);
+  const out = await tamreerCheck(app, s, p.data, { source: 'staff', userId: c.get('user').id });
+  if (!out.ok) return c.json({ ok: false, error: out.error.message }, out.error.kind === 'invalid' ? 400 : out.error.kind === 'limit' ? 429 : 502);
+  return c.json({ ok: true, result: out.result });
+});
+
+adminRoutes.get('/tamreer/checks', async (c) => {
+  const rows = await c.get('app').db.all('SELECT id, source, kind, base, number_masked, cross_check_by, environment, http_status, found, permitted, status_code, status_en, error, transaction_id, duration_ms, created_at FROM visa_checks ORDER BY created_at DESC LIMIT 300');
+  return c.json({ checks: rows });
 });
 
 /** The team records what happened to a WhatsApp booking request. */

@@ -1,11 +1,12 @@
 /** Public API: search, autocomplete, calendar, content, click redirect, postbacks. */
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { CATEGORIES, PRIVATE_CONTENT_KEYS, TravelpayoutsAdapter, leadDetails, leadReference, maskIqama, publicVisaInfo, VisaRequestSchema, VisaSetupSchema, visaMessage, whatsappMessage, whatsappUrl, type SearchQuery } from '@gracelink/core';
+import { CATEGORIES, PRIVATE_CONTENT_KEYS, TravelpayoutsAdapter, leadDetails, leadReference, maskIqama, publicTamreerResult, publicVisaInfo, VisaCheckSchema, VisaRequestSchema, VisaSetupSchema, visaMessage, whatsappMessage, whatsappUrl, type SearchQuery } from '@gracelink/core';
 import type { AppContext } from './platform';
 import { buildAdapter, getAllContent, getContent, getConnector, getSettings, listConnectors, loadSecrets, now, postbackConfig } from './repo';
 import { loadOwnBooking, loadStoredOffer, makeContext, rateLimitAllow, runSearch, writeProviderLogs } from './search';
 import { hashIp, shortId, timingSafeEqual } from './security';
+import { hasTamreerCredentials, tamreerCheck } from './tamreer';
 import { FALLBACK_PLACES } from '@gracelink/core/places';
 
 type HEnv = { Variables: { app: AppContext } };
@@ -88,9 +89,42 @@ async function loadVisaSetup(app: AppContext) {
 }
 
 publicRoutes.get('/visa', async (c) => {
-  const cfg = await loadVisaSetup(c.get('app'));
+  const app = c.get('app');
+  const cfg = await loadVisaSetup(app);
+  const checkReady = cfg.enabled && cfg.tamreer.enabled && cfg.tamreer.publicCheck && (await hasTamreerCredentials(app.db));
   c.header('cache-control', 'public, max-age=60');
-  return c.json(publicVisaInfo(cfg));
+  return c.json(publicVisaInfo(cfg, checkReady));
+});
+
+/** Instant visa check through Tamreer (Muqeem). Each check is billed, so it is tightly limited. */
+const CheckExtras = z.object({
+  consent: z.literal(true, { errorMap: () => ({ message: 'Please confirm you may check this visa' }) }),
+  website: z.string().max(0).optional(),
+});
+
+publicRoutes.post('/visa/check', async (c) => {
+  const app = c.get('app');
+  c.header('cache-control', 'no-store');
+  const cfg = await loadVisaSetup(app);
+  const t = cfg.tamreer;
+  if (!cfg.enabled || !t.enabled || !t.publicCheck) return c.json({ error: 'Visa checks are not available on the site' }, 404);
+  if (!(await limitPublic(app, c, 'visa-check', 6))) return c.json({ error: 'Too many checks, please wait a minute.' }, 429);
+  let body: any;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+  const extras = CheckExtras.safeParse(body);
+  const p = VisaCheckSchema.safeParse(body);
+  if (!extras.success || !p.success) {
+    const all = [...(extras.success ? [] : extras.error.issues), ...(p.success ? [] : p.error.issues)];
+    return c.json({ error: 'Please check the form', issues: all.map((i) => ({ path: i.path.join('.'), message: i.message })) }, 400);
+  }
+  const ipHash = await hashIp(clientIp(c), app.env.IP_HASH_SALT);
+  if (!(await rateLimitAllow(app, `pub:visa-check-h:${ipHash}`, t.perVisitorPerHour, 3600))) return c.json({ error: 'You have reached the number of checks allowed per hour. Please try again later or ask our team.' }, 429);
+  const out = await tamreerCheck(app, t, p.data, { source: 'site', ipHash });
+  if (!out.ok) {
+    if (out.error.kind === 'invalid') return c.json({ error: 'The details were not accepted. Please check them and try again.' }, 400);
+    return c.json({ error: 'Visa checks are not available right now. Please try again later or ask our team.' }, 503);
+  }
+  return c.json({ ok: true, result: publicTamreerResult(out.result) });
 });
 
 publicRoutes.post('/visa/request', async (c) => {

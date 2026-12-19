@@ -213,3 +213,6 @@ input:disabled, select:disabled, textarea:disabled { background: #f3f4f7; color:
 .chart .axis { fill: var(--muted); font-size: 11px; font-family: inherit; }
 .tip { position: absolute; top: -6px; transform: translate(-50%, -100%); background: var(--ink); color: #fff; padding: .3rem .55rem; border-radius: 6px; font-size: 12px; pointer-events: none; white-space: nowrap; z-index: 3; }
 details.card > summary { cursor: pointer; font-weight: 600; }
+/* Tamreer checks */
+.okmsg { background: var(--ok-bg); color: var(--ok); border-radius: 8px; padding: .55rem .8rem; margin: 0; }
+.t.facts th { width: 13rem; text-transform: none; letter-spacing: 0; font-size: .85rem; }

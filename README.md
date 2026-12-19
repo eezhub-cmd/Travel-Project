@@ -41,6 +41,7 @@ cp apps/api/.dev.vars.example apps/api/.dev.vars
 npm run dev:api        # API on http://localhost:8787 (Node + SQLite file apps/api/dev.sqlite)
 npm run dev:web        # site on http://localhost:4321, /api proxied to :8787
 npm run mock --workspace apps/api   # optional: fake hotel partner on :8790 (needs X-Api-Key: demo-key)
+#   it also mocks Tamreer (Muqeem visa checks): set DEV_TAMREER_BASE=http://localhost:8790 in apps/api/.dev.vars, then use App ID TestApp1 / App Key test-app-key-123
 ```
 
 Open http://localhost:4321/admin/, enter the `SETUP_TOKEN` from `.dev.vars`, and create the super admin.
@@ -138,10 +139,10 @@ Add your custom domain to the Pages project, open `https://<domain>/admin/`, ent
 3. **Content**: review contacts, deals, popular routes, destinations, add Travelpayouts widget script URLs if you want widgets, then **Rebuild site**.
 4. **Users & audit**: add managers (manage connectors, content, settings) and viewers (read-only).
 5. **GraceLink fares** (optional): flights your own team issues, booked over WhatsApp. See the next section.
-6. **Visa services** (optional): KSA exit/re-entry and related requests, sent to your team on WhatsApp. See [Visa services](#visa-services-ksa-exitre-entry-requests-on-whatsapp).
+6. **Visa services** (optional): KSA exit/re-entry and related requests, sent to your team on WhatsApp, and instant visa checks through Muqeem's Tamreer API. See [Visa services](#visa-services-ksa-visa-requests-on-whatsapp-and-instant-visa-checks).
 7. **LiteAPI hotels** (optional): import `examples/connectors/liteapi-hotels.json`. See [LiteAPI hotels](#liteapi-hotels).
 
-Updating an existing deployment: run `npm run db:migrate:remote` in `apps/api` before `npm run deploy`, so new migrations (such as `0002_own_booking.sql` and `0003_visa_requests.sql`) are applied.
+Updating an existing deployment: run `npm run db:migrate:remote` in `apps/api` before `npm run deploy`, so new migrations (such as `0002_own_booking.sql`, `0003_visa_requests.sql` and `0004_tamreer.sql`) are applied.
 
 ## GraceLink fares: flights issued by your team, booked over WhatsApp
 
@@ -189,7 +190,7 @@ An Arabic version of this section follows.
 
 </div>
 
-## Visa services: KSA exit/re-entry requests on WhatsApp
+## Visa services: KSA visa requests on WhatsApp and instant visa checks
 
 [العربية](#بالعربية-خدمات-التأشيرات) · the same guide in Arabic is below.
 
@@ -203,7 +204,33 @@ Set it up in **Admin → Visa services** (managers and super admins):
 
 Privacy: the full iqama number only goes into the traveller's own WhatsApp message; the database keeps the last 4 digits. The form asks for consent to keep the name and mobile number, has a hidden spam trap, and allows 10 requests a minute per visitor. Every status change and deletion is in the audit log.
 
-**About Muqeem.** Elm sells Muqeem's API to establishments, directly and through its integrator Rabet. It covers passport operations for residents under the subscribing establishment's own sponsorship: issuing, extending, cancelling and reprinting exit/re-entry visas, final exit, iqama issue and renewal, and similar. No public inquiry endpoint was found, and the documentation needs an Elm login. So the site cannot look up an arbitrary customer's visa through Muqeem, and nothing in this platform calls Muqeem. The visa page links to Muqeem's public Visa Validity Portal (`https://vv.muqeem.sa/`) instead. If GraceLink signs a Muqeem API contract, its documentation will show what can be connected for the team's back office.
+### Instant visa checks with Muqeem's Tamreer API
+
+Tamreer is the API of Muqeem's Visa Validity Portal (vv.muqeem.sa → **Direct Integration (API)**). It answers whether a person can enter Saudi Arabia on their visa:
+
+- **Residents:** the exit/re-entry visa, looked up by iqama number or visa number plus one matching detail (passport number, birth date, iqama or visa expiry date, or the other number).
+- **Visitors:** the visit visa, looked up by visa number or border number plus birth date.
+
+It does not issue or extend visas; those requests still come to your team through the form above. The platform follows "Tamreer REST Services – Integration Guide" v1.2: sign-in with App ID and App Key, then `er/check` and `visit/check` with the token.
+
+Set it up in **Admin → Visa services → Muqeem check**:
+
+1. On vv.muqeem.sa, open **Direct Integration (API)**, add an application (or use yours) and copy its **App ID** and **App Key**.
+2. Paste them under **App ID and App Key** and press **Save keys**. They are encrypted, shown only masked, and never sent to the website. Press **Test sign-in**.
+3. Switch **staff can run checks** on, keep **Environment: Test**, and save. Try **Check a visa for a customer** with the guide's test data, for example iqama `2000000001` with birth date `1999-01-02` (can enter) or iqama `2000000000` with passport `AA1234567` (cannot enter).
+4. Set the **Daily limit** (all checks, protects your prepaid balance) and switch **Environment** to **Live** when you are ready.
+5. Optional: switch on **Website visitors can check a visa**. A "Check a visa now" form then appears on the visa page. Visitors see whether the visa lets them enter, plus its status, type and dates. They don't see the name, passport number or birth date. Each visitor gets a limited number of checks per hour (5 by default). After a check, **Ask our team for help** opens the request form with the service you choose (default: extend an exit/re-entry visa).
+
+What to know:
+
+- **Cost:** each check is billed by Tamreer from your prepaid package. Tamreer's published fees run from SAR 3.00 down to SAR 0.50 per check depending on the package, plus VAT, and are marked as subject to final approval. Checks are never retried automatically.
+- **Public checks:** check that your Tamreer terms allow offering checks to the public before you switch them on. Tamreer's service profile names airlines and ground handlers as its users.
+- **Privacy:** the **Check log** keeps the last 4 digits, the result and the time; no names, passports or birth dates. Answers are never written to the logs.
+- **Unconfirmed:**
+  - **Test sign-in:** the guide lists the sign-in path on both hosts. A probe without keys showed only the production one answering as a public sign-in, so test checks sign in on the production host. Switch **Test: sign in on** if yours works differently.
+  - **No match:** the guide doesn't show the answer when nothing matches; the platform treats a `success: false` answer as "not found".
+
+**Muqeem's other API.** Elm also sells Muqeem's main API to establishments, directly and through Rabet, for passport operations on residents under their own sponsorship: issuing, extending and cancelling exit/re-entry visas, final exit, and iqama services. That is the sponsor's back office, not part of this platform.
 
 <div dir="rtl" lang="ar">
 
@@ -219,7 +246,18 @@ Privacy: the full iqama number only goes into the traveller's own WhatsApp messa
 
 الخصوصية: رقم الإقامة الكامل يُرسل فقط ضمن رسالة واتساب الخاصة بالمسافر، ونحتفظ بآخر 4 أرقام فقط.
 
-**عن منصة مقيم:** تبيع شركة علم واجهة مقيم البرمجية للمنشآت، مباشرة أو عبر مزوّدها «رابط». وهي تشمل عمليات الجوازات للمقيمين على كفالة المنشأة نفسها فقط، مثل إصدار تأشيرات الخروج والعودة وتمديدها وإلغائها. لم نجد خدمة استعلام عامة، لذلك لا يستطيع الموقع الاستعلام عن تأشيرة أي عميل عبر مقيم، ولا يتصل النظام بمقيم. بدلاً من ذلك تحتوي صفحة التأشيرات على رابط بوابة التحقق من التأشيرات العامة في مقيم.
+#### التحقق الفوري من التأشيرات عبر «تمرير»
+
+«تمرير» هي الواجهة البرمجية لبوابة التحقق من التأشيرات في مقيم (vv.muqeem.sa ← **الربط المباشر (API)**). تُظهر هل يستطيع صاحب التأشيرة دخول المملكة: تأشيرة الخروج والعودة للمقيم (برقم الإقامة أو رقم التأشيرة مع بيان مطابقة)، وتأشيرة الزيارة للزائر (برقم التأشيرة أو رقم الحدود مع تاريخ الميلاد). لا تُصدر «تمرير» التأشيرات ولا تمددها؛ تلك الطلبات تصل إلى فريقكم كما سبق.
+
+الإعداد من **Visa services ← Muqeem check**:
+
+1. من بوابة مقيم افتح **الربط المباشر (API)** وانسخ **معرف التطبيق (App ID)** و**مفتاح التطبيق (App Key)**.
+2. ألصقهما واضغط **Save keys**، ثم **Test sign-in**. يُحفظان مشفّرين ولا يُرسلان إلى الموقع.
+3. فعّل **staff can run checks** واحفظ، وجرّب بيانات الاختبار في دليل الربط (بيئة **Test**)، ثم انتقل إلى **Live** عند الجاهزية، وحدّد **الحد اليومي** لحماية رصيد الباقة.
+4. اختياري: فعّل **Website visitors can check a visa** ليظهر نموذج «تحقق من التأشيرة الآن» في صفحة التأشيرات. يرى الزائر هل يستطيع الدخول وحالة التأشيرة ونوعها وتواريخها، دون الاسم أو رقم الجواز أو تاريخ الميلاد. تأكد أن شروط «تمرير» تسمح بإتاحة التحقق للجمهور.
+
+كل عملية تحقق تُحسب من باقتكم المدفوعة مسبقاً، ولا يحتفظ السجل إلا بآخر 4 أرقام.
 
 </div>
 

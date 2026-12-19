@@ -8,3 +8,5 @@ PUBLIC_SITE_URL=http://localhost:4321
 ALLOWED_ORIGINS=http://localhost:4321
 # Allow connectors to call localhost/private hosts (e.g. the mock provider). Never set in production.
 DEV_ALLOW_PRIVATE_NETWORK=false
+# Send Tamreer (Muqeem visa check) calls to the mock server instead of vv.muqeem.sa. Needs DEV_ALLOW_PRIVATE_NETWORK=true.
+# DEV_TAMREER_BASE=http://localhost:8790

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { createApp } from '../src/app';
 import { MemoryCache, type AppContext, type Env } from '../src/platform';
 import { NodeDb } from '../dev/node-db';
-import { mockHotels, mockLiteapiRates } from '../dev/mock-provider';
+import { mockHotels, mockLiteapiRates, mockTamreer, TAMREER_MOCK_CREDS } from '../dev/mock-provider';
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
 const env = { ENCRYPTION_KEY: KEY, SETUP_TOKEN: 'setup-123', IP_HASH_SALT: 's', ENVIRONMENT: 'production', PUBLIC_SITE_URL: 'https://gracelink.example' } as unknown as Env;
@@ -20,6 +20,8 @@ const flush = async () => { await Promise.all(pending.splice(0)); };
 
 const outbound: { url: string; headers: Record<string, string> }[] = [];
 const liteBodies: any[] = [];
+const tamreerCalls: { path: string; body: any; auth?: string }[] = [];
+let tamreerRejectNextToken = false;
 const realFetch = globalThis.fetch;
 globalThis.fetch = vi.fn(async (input: any, init: any = {}) => {
   const url = typeof input === 'string' ? input : input.url;
@@ -36,6 +38,13 @@ globalThis.fetch = vi.fn(async (input: any, init: any = {}) => {
     ] });
     if (u.pathname === '/v1/city-directions') return json({ success: true, data: { IST: { destination: 'IST', price: 900, airline: 'XY', transfers: 0 }, DXB: { destination: 'DXB', price: 400, airline: 'XY', transfers: 0 } } });
     if (u.pathname === '/aviasales/v3/grouped_prices') return json({ success: true, data: { '2027-03-10': { price: 1980, airline: 'TK', transfers: 1 }, '2027-03-12': { price: 1700, airline: 'XY', transfers: 0 } } });
+  }
+  if (u.hostname === 'vv.muqeem.sa' && init.method === 'POST') {
+    const body = JSON.parse(String(init.body || '{}'));
+    tamreerCalls.push({ path: u.pathname, body, auth: headers.authorization });
+    if (tamreerRejectNextToken && headers.authorization) { tamreerRejectNextToken = false; return json({ title: 'Unauthorized', status: 401 }, 401); }
+    const r = mockTamreer(u.pathname, { authorization: headers.authorization }, body);
+    return json(r.json, r.status);
   }
   if (u.hostname === 'api.liteapi.travel' && u.pathname === '/v3.0/hotels/rates' && init.method === 'POST') {
     if (headers['x-api-key'] !== 'sand_test_key') return json({ error: { code: 401, message: 'Unauthorized' } }, 401);
@@ -456,5 +465,114 @@ describe('KSA visa services via WhatsApp', () => {
     let last = 200;
     for (let i = 0; i < 11; i++) last = (await call('POST', '/api/visa/request', form, { auth: false, headers: { 'cf-connecting-ip': '198.51.100.7' } })).status;
     expect(last).toBe(429);
+  });
+});
+
+describe('Tamreer visa checks (Muqeem Visa Validity Portal)', () => {
+  const ip = (n: number) => ({ headers: { 'cf-connecting-ip': `198.51.100.${n}` } });
+  const visa = async () => (await call('GET', '/api/admin/content')).json.visa_setup;
+  const setTamreer = async (t: Record<string, unknown>) => {
+    const v = await visa();
+    expect((await call('PUT', '/api/admin/content/visa_setup', { value: { ...v, enabled: true, tamreer: { ...v.tamreer, ...t } } })).status).toBe(200);
+  };
+  const erCheck = { kind: 'er', base: 'iqamaNumber', number: '2000000000', crossCheckBy: 'passportNumber', crossValue: 'aa1234567' };
+
+  it('is off by default, with no keys', async () => {
+    const r = await call('GET', '/api/admin/tamreer');
+    expect(r.json.settings).toMatchObject({ enabled: false, environment: 'test', publicCheck: false, dailyLimit: 200 });
+    expect(r.json.secrets).toEqual({ appId: null, appKey: null });
+    expect(r.json.urls.er).toBe('https://vv.muqeem.sa/api/test/v1/integration/er/check');
+    expect((await call('GET', '/api/visa', undefined, { auth: false })).json.check).toBeNull();
+    expect((await call('POST', '/api/visa/check', { ...erCheck, consent: true }, { auth: false })).status).toBe(404);
+    expect((await call('POST', '/api/admin/tamreer/check', erCheck)).status).toBe(400);
+  });
+
+  it('stores the App ID and Key encrypted and write-only, and tests the sign-in', async () => {
+    expect((await call('PUT', '/api/admin/tamreer/secrets', { appId: TAMREER_MOCK_CREDS.appId, appKey: 'wrong-key-000' })).status).toBe(200);
+    const bad = await call('POST', '/api/admin/tamreer/test');
+    expect(bad.json).toMatchObject({ ok: false, http: 401 });
+    expect(bad.json.error).toContain('did not accept');
+    const saved = await call('PUT', '/api/admin/tamreer/secrets', { appKey: TAMREER_MOCK_CREDS.appKey });
+    expect(saved.json.secrets.appKey).toMatch(/^•+/);
+    expect(saved.text).not.toContain(TAMREER_MOCK_CREDS.appKey);
+    expect((await call('GET', '/api/admin/tamreer')).text).not.toContain(TAMREER_MOCK_CREDS.appKey);
+    const rows = await db.all<any>('SELECT * FROM app_secrets');
+    expect(JSON.stringify(rows)).not.toContain(TAMREER_MOCK_CREDS.appKey);
+    const ok = await call('POST', '/api/admin/tamreer/test');
+    expect(ok.json).toMatchObject({ ok: true, environment: 'test', tokenValidHours: 24 });
+    // test checks sign in on the production host (see tamreer.ts)
+    expect(tamreerCalls.at(-1)).toMatchObject({ path: '/api/v1/integration/authenticate', body: TAMREER_MOCK_CREDS });
+    const audit = (await call('GET', '/api/admin/audit')).json.audit;
+    expect(audit.find((a: any) => a.action === 'secret.set' && a.target_type === 'tamreer')).toBeTruthy();
+    expect(JSON.stringify(audit)).not.toContain(TAMREER_MOCK_CREDS.appKey);
+  });
+
+  it('runs a staff check with the full answer, reusing the token', async () => {
+    await setTamreer({ enabled: true });
+    tamreerCalls.length = 0;
+    const r = await call('POST', '/api/admin/tamreer/check', erCheck);
+    expect(r.status).toBe(200);
+    expect(r.json.result).toMatchObject({ kind: 'er', found: true, permittedToEnter: false, fullName: 'AHMED OMAR', passportNumber: 'AA1234567', status: { en: 'Expired', code: '1' }, type: { en: 'SINGLE' }, returnBefore: '2024-07-21', durationDays: 60 });
+    const check = tamreerCalls.find((x) => x.path.endsWith('/er/check'))!;
+    expect(check.path).toBe('/api/test/v1/integration/er/check');
+    expect(check.body).toEqual({ crossCheckBy: 'passportNumber', iqamaNumber: '2000000000', passportNumber: 'AA1234567' });
+    expect(check.auth).toBe('Bearer mock-tamreer-token');
+    tamreerCalls.length = 0;
+    const r2 = await call('POST', '/api/admin/tamreer/check', { kind: 'er', base: 'visaNumber', number: '10002', crossCheckBy: 'birthDate', crossValue: '1999-01-02' });
+    expect(r2.json.result).toMatchObject({ found: true, permittedToEnter: true, status: { en: 'Active' } });
+    expect(tamreerCalls.map((x) => x.path)).toEqual(['/api/test/v1/integration/er/check']); // no new sign-in
+  });
+
+  it('signs in again when Tamreer refuses a cached token', async () => {
+    tamreerCalls.length = 0;
+    tamreerRejectNextToken = true;
+    const r = await call('POST', '/api/admin/tamreer/check', { kind: 'visit', base: 'visaNumber', number: '20002', birthDate: '1980-01-01' });
+    expect(r.json.result).toMatchObject({ kind: 'visit', found: true, permittedToEnter: true, remainingDays: 90 });
+    expect(tamreerCalls.map((x) => x.path)).toEqual(['/api/test/v1/integration/visit/check', '/api/v1/integration/authenticate', '/api/test/v1/integration/visit/check']);
+  });
+
+  it('rejects bad details before calling Tamreer', async () => {
+    tamreerCalls.length = 0;
+    expect((await call('POST', '/api/admin/tamreer/check', { ...erCheck, number: '1234' })).status).toBe(400);
+    expect((await call('POST', '/api/admin/tamreer/check', { ...erCheck, crossCheckBy: 'iqamaNumber', crossValue: '2000000000' })).status).toBe(400);
+    expect((await call('POST', '/api/admin/tamreer/check', { kind: 'visit', base: 'borderID', number: '2000000000', birthDate: '1980-01-01' })).status).toBe(400);
+    expect((await call('POST', '/api/admin/tamreer/check', { ...erCheck, crossValue: '1999/01/01', crossCheckBy: 'birthDate' })).status).toBe(400);
+    expect(tamreerCalls).toHaveLength(0);
+  });
+
+  it('offers a limited public check that hides personal details', async () => {
+    expect((await call('GET', '/api/visa', undefined, { auth: false })).json.check).toBeNull();
+    await setTamreer({ publicCheck: true, perVisitorPerHour: 3 });
+    expect((await call('GET', '/api/visa', undefined, { auth: false })).json.check).toEqual({ followUpService: 'extend_exit_reentry' });
+    expect((await call('POST', '/api/visa/check', erCheck, { auth: false, ...ip(40) })).status).toBe(400); // no consent
+    expect((await call('POST', '/api/visa/check', { ...erCheck, consent: true, website: 'x' }, { auth: false, ...ip(40) })).status).toBe(400);
+    const r = await call('POST', '/api/visa/check', { kind: 'visit', base: 'borderID', number: '3000000001', birthDate: '1980-01-01', consent: true }, { auth: false, ...ip(40) });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(r.json.result).toMatchObject({ found: true, permittedToEnter: true, status: { en: 'Issued' }, expiryDate: '2030-04-01', remainingDays: 90 });
+    expect(r.text).not.toContain('Mohammed');
+    expect(r.text).not.toContain('CC1234567');
+    expect(r.text).not.toContain('1980-01-01');
+    const miss = await call('POST', '/api/visa/check', { ...erCheck, crossValue: 'ZZ9999999', consent: true }, { auth: false, ...ip(40) });
+    expect(miss.json.result).toMatchObject({ found: false, permittedToEnter: false });
+    expect((await call('POST', '/api/visa/check', { ...erCheck, consent: true }, { auth: false, ...ip(40) })).status).toBe(200); // 3rd this hour
+    expect((await call('POST', '/api/visa/check', { ...erCheck, consent: true }, { auth: false, ...ip(40) })).status).toBe(429); // 4th
+    expect((await call('POST', '/api/visa/check', { ...erCheck, consent: true }, { auth: false, ...ip(41) })).status).toBe(200);
+  });
+
+  it('logs checks with only the last 4 digits, and stops at the daily limit', async () => {
+    const log = (await call('GET', '/api/admin/tamreer/checks')).json.checks;
+    expect(log.length).toBeGreaterThanOrEqual(6);
+    expect(log.map((x: any) => x.source)).toEqual(expect.arrayContaining(['site', 'staff']));
+    const rows = JSON.stringify(await db.all('SELECT * FROM visa_checks'));
+    for (const secret of ['2000000000', '3000000001', 'AHMED', 'AA1234567', 'Mohammed']) expect(rows).not.toContain(secret);
+    expect(rows).toContain('••••0000');
+    expect((await call('GET', '/api/admin/analytics')).json.totals.visaChecks).toBeGreaterThanOrEqual(6);
+    await setTamreer({ dailyLimit: 1 });
+    const r = await call('POST', '/api/admin/tamreer/check', erCheck);
+    expect(r.status).toBe(429);
+    expect(r.json.error).toContain('daily limit');
+    expect((await call('POST', '/api/visa/check', { ...erCheck, consent: true }, { auth: false, ...ip(42) })).status).toBe(503);
+    await setTamreer({ dailyLimit: 200 });
   });
 });

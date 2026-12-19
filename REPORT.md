@@ -72,7 +72,10 @@ What was tested: autocomplete against the live service; the cached-price adapter
 | LiteAPI postback | connector postback (off) | LiteAPI's docs show no webhook; parameter names are placeholders |
 | WhatsApp number for visa requests | Admin → Visa services | Defaults to the contact WhatsApp number |
 | Visa fees | Admin → Visa services → Services | None built in; add a price note per service if you want |
-| Muqeem API | not connected | Needs an Elm/Rabet contract; documentation is behind an Elm login |
+| Tamreer App ID and App Key | Admin → Visa services → Muqeem check | From vv.muqeem.sa → Direct Integration (API); start in the Test environment |
+| Tamreer daily limit and public checks | Admin → Visa services → Muqeem check | Default 200 checks a day, public checks off; confirm your Tamreer terms allow public checks |
+| Tamreer test sign-in host | Admin → Visa services → Muqeem check (test only) | Default: production host (see limitations) |
+| Muqeem main API (issue/extend visas) | not connected | Sold by Elm/Rabet to sponsoring establishments; not needed for checks |
 | Contact emails and office addresses | Admin → Content → Contacts | Empty; phone numbers are filled in |
 | Destination images and copy | Admin → Content | Short default texts; add your own images |
 | Commission reporting | Dashboard | Summed as reported by partners; mixed currencies are not converted |
@@ -84,7 +87,13 @@ What was tested: autocomplete against the live service; the cached-price adapter
 - Multi-city with cached data searches each leg separately and shows legs as tabs; partners that support true multi-city can be connected as generic connectors.
 - GraceLink fares (booked over WhatsApp) are shown as entered by the team, with no availability check, and a request is logged when the traveller presses the button, whether or not they then send the WhatsApp message. Own fares are kept separate from partner offers when results are merged, so the traveller always sees both.
 - **LiteAPI hotels** (example connector): unverified until a sandbox test: whether `iataCode` accepts city codes (`LON`) or only airports, and whether `guestNationality` is required (the docs disagree; the connector sends it). The hotel form does not ask for children's ages, so children are not sent. Bookings and margin do not arrive by postback (no webhook documented); they can be matched by the `CLICK_ID` custom tag in LiteAPI's booking list.
-- **KSA visa services**: requests go to the team on WhatsApp; nothing calls Muqeem. Muqeem's API (sold by Elm, also through Rabet) covers passport operations for residents under the subscribing establishment's own sponsorship (issue, extend, cancel or reprint exit/re-entry visas, final exit, iqama services). No public inquiry endpoint was found, so the site cannot look up an arbitrary customer's visa; it links to the public Visa Validity Portal (`https://vv.muqeem.sa/`). Only the last 4 digits of an iqama number are stored.
+- **KSA visa services**: requests (issue, extend, final exit) go to the team on WhatsApp. Visa **checks** use Tamreer, the API of Muqeem's Visa Validity Portal, built from "Tamreer REST Services – Integration Guide" v1.2 (sign-in with App ID/App Key, then `er/check` for residents' exit/re-entry visas and `visit/check` for visit visas; hosts `https://vv.muqeem.sa/api` and `/api/test`). Tested against a mock built from the guide's test data, not against Tamreer itself (no keys in this environment). Unconfirmed:
+  - **Test sign-in:** a probe without keys showed only the production sign-in answering publicly, so test checks sign in there; this can be switched in the admin.
+  - **Not-found answer:** the guide doesn't show it; `success: false` is treated as "not found".
+  - **Token fields:** the guide spells them two ways (`expireIn`/`expiresIn`, `Id_token`/`id_token`); both are accepted.
+  - **Cost and terms:** each check is billed (published fees from SAR 3.00 to SAR 0.50 per check plus VAT, "subject to final approval"), and Tamreer names airlines and ground handlers as its users. Public checks are therefore off by default, limited per visitor and per day, and show no name, passport or birth date. The check log stores only the last 4 digits.
+  - **Bot protection:** public checks use rate limits and a honeypot field; adding Cloudflare Turnstile would harden them further.
+  - **Muqeem main API:** sold by Elm/Rabet for the sponsor's own passport operations; not used here.
 - The public site is pre-rendered: CMS changes go live after **Rebuild site** (Pages deploy hook, Git integration). Prices refresh in the browser.
 
 ## 6. Recommended next referral partners

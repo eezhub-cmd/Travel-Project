@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { can, del, get, put, type User } from './api';
 import { ListEditor, type FDef } from './Content';
 import { SaveBar, useDraft } from './OwnBooking';
+import { TamreerTab } from './TamreerCheck';
 import { Badge, ErrorBox, Field, Select, Text, Toggle, fmtDate, useAsync } from './ui';
 
 const SERVICE_FIELDS: FDef[] = [
@@ -90,18 +91,18 @@ export default function VisaServices({ user, tab }: { user: User; tab?: string }
   const manager = can(user, 'manager');
   useEffect(() => { load.run(async () => setContent(await get('/content'))); }, []);
   const setup = useDraft<any>('visa_setup', content?.visa_setup, 'Saved. The visa page uses it straight away.');
-  const current = tab === 'services' ? 'services' : 'requests';
+  const current = tab === 'services' || tab === 'check' ? tab : 'requests';
   const contactWa = content?.contacts?.whatsapp || '';
   const s = setup.draft;
 
   return (
     <div>
       <header class="ph"><h1>Visa services</h1></header>
-      <p class="muted">KSA exit/re-entry, final exit and visa status requests. Travellers choose a service on the <a href="/visa/" target="_blank" rel="noopener">visa page</a>, fill in a short form and send it to your WhatsApp with a reference code; your team handles the rest.</p>
+      <p class="muted">KSA exit/re-entry, final exit and visa status requests, and instant visa checks through Muqeem's Tamreer API. Travellers choose a service on the <a href="/visa/" target="_blank" rel="noopener">visa page</a>, fill in a short form and send it to your WhatsApp with a reference code; your team handles the rest.</p>
       <details class="card small">
-        <summary><strong>About Muqeem</strong></summary>
-        <p>Muqeem's API is sold by Elm (and its integrator Rabet) to establishments. It covers passport operations for residents under <em>your own establishment's</em> sponsorship, such as issuing, extending, cancelling and reprinting exit/re-entry visas. No public inquiry endpoint was found, so it cannot look up an arbitrary customer's visa. Muqeem's public Visa Validity Portal is linked on the visa page instead.</p>
-        <p>If GraceLink gets a Muqeem API contract, the documentation comes with it; the team's back-office steps can then be connected. Until then, nothing on this page calls Muqeem.</p>
+        <summary><strong>About Muqeem and Tamreer</strong></summary>
+        <p><strong>Checks</strong> run through Tamreer, the API of Muqeem's Visa Validity Portal (vv.muqeem.sa → Direct Integration). Set it up in the <a href="#/visa/check">Muqeem check</a> tab.</p>
+        <p><strong>Issuing, extending or cancelling</strong> exit/re-entry and final exit visas are Muqeem operations done by the resident's sponsoring establishment; they are not part of Tamreer. Those requests come to your team through the request form and WhatsApp.</p>
       </details>
       <ErrorBox error={load.error} />
       {s && (
@@ -116,15 +117,16 @@ export default function VisaServices({ user, tab }: { user: User; tab?: string }
             </Field>
           </div>
           <ErrorBox error={setup.a.error} />
-          {manager && current === 'requests' && <SaveBar dirty={setup.dirty} busy={setup.a.busy} saved={setup.saved} onRevert={setup.revert} onSave={setup.save} />}
+          {manager && current !== 'services' && <SaveBar dirty={setup.dirty} busy={setup.a.busy} saved={setup.saved} onRevert={setup.revert} onSave={setup.save} />}
         </div>
       )}
       <div class="tabs-a" role="tablist">
-        {[['requests', 'Requests'], ['services', `Services${s ? ` (${s.services.length})` : ''}`]].map(([k, l]) => (
+        {[['requests', 'Requests'], ['services', `Services${s ? ` (${s.services.length})` : ''}`], ['check', 'Muqeem check']].map(([k, l]) => (
           <button role="tab" aria-selected={current === k} class={current === k ? 'on' : ''} onClick={() => { location.hash = `#/visa/${k}`; }}>{l}</button>
         ))}
       </div>
       {current === 'requests' && <div class="card"><Requests manager={manager} /></div>}
+      {current === 'check' && s && <TamreerTab manager={manager} setup={setup} services={s.services} />}
       {current === 'services' && s && (
         <div class="card stack">
           <p class="muted small">The services travellers can choose, in the order shown. Fees are not built in: add a price note if you want to show one.</p>

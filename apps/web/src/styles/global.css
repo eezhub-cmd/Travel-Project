@@ -295,6 +295,33 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .visa-card .form-error { color: #a11d2b; background: #fdecee; border-radius: 10px; padding: .6rem .8rem; margin: 0; }
 .visa-card .notice { margin: 0; }
 .visa-card .sent { display: grid; gap: .75rem; justify-items: start; }
+.check-now { display: inline-block; margin-top: .8rem; font-weight: 700; color: var(--navy); }
+.vcheck { display: grid; gap: 1rem; grid-template-columns: 1fr; align-items: start; padding-top: 0; }
+@media (min-width: 900px) { .vcheck { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); } }
+.vcheck-head h2 { font-family: var(--font-display); font-weight: 500; margin: 0 0 .4rem; font-size: 1.6rem; }
+.vcheck-head p { color: var(--muted); margin: 0; }
+.vcheck form { display: grid; gap: .75rem; }
+.vcheck .hp { position: absolute; inset-inline-start: -9999px; width: 1px; height: 1px; opacity: 0; }
+.vcheck .consent { display: flex; gap: .5rem; align-items: flex-start; font-size: .9rem; }
+.vcheck .consent input { margin-top: .2rem; accent-color: var(--navy); }
+.vcheck .form-error { color: #a11d2b; background: #fdecee; border-radius: 10px; padding: .6rem .8rem; margin: 0; }
+.field select { width: 100%; border: 0; outline: 0; background: transparent; padding: .15rem 0 0; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem; background: var(--paper); border-radius: 999px; padding: .25rem; }
+.seg label { display: block; cursor: pointer; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg span { display: block; text-align: center; padding: .5rem .6rem; border-radius: 999px; font-weight: 600; font-size: .9rem; color: var(--muted); }
+.seg input:checked + span { background: var(--navy); color: #fff; }
+.seg input:focus-visible + span { outline: 3px solid var(--gold); outline-offset: 2px; }
+.vc-result { display: grid; gap: .8rem; }
+.vc-verdict { margin: 0; font-weight: 700; font-size: 1.15rem; border-radius: 12px; padding: .8rem 1rem; }
+.vc-verdict.yes { background: #e3f4ec; color: var(--ok); }
+.vc-verdict.no { background: #fdecee; color: #a11d2b; }
+.vc-verdict.none { background: var(--paper); color: var(--ink); font-weight: 600; font-size: 1rem; }
+.vc-result dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .6rem 1rem; margin: 0; }
+.vc-result dl:empty { display: none; }
+.vc-result dt { font-size: .72rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.vc-result dd { margin: 0; font-weight: 600; }
+.vc-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .btn.wide { width: 100%; }
 .visa-promo { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; background: var(--navy); color: #fff; border-radius: var(--radius); padding: 1.25rem 1.4rem; text-decoration: none; }
 .visa-promo > span:first-child { display: grid; gap: .3rem; max-width: 60ch; }

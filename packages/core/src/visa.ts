@@ -4,14 +4,12 @@
  * The traveller picks a service and fills a short form on the site; the request is logged and
  * handed to the team on WhatsApp with a reference code, like GraceLink's own flight fares.
  *
- * Muqeem (Elm) is not called from here. Its API, sold to establishments through Elm and its
- * integrator Rabet, covers passport operations for residents under the subscribing
- * establishment's own sponsorship (issue, extend, cancel and reprint exit/re-entry visas, among
- * others). No public inquiry endpoint was found, and its documentation needs an Elm login. Any
- * Muqeem integration is a back-office step for the team, to be added once GraceLink has a
- * Muqeem API contract and its documentation.
+ * Visa status checks can also run instantly through Tamreer, the API of Muqeem's Visa Validity
+ * Portal (see tamreer.ts). Issuing, extending or cancelling visas stays with the team: those are
+ * Muqeem operations for the sponsoring establishment, not part of Tamreer.
  */
 import { z } from 'zod';
+import { TamreerSettingsSchema } from './tamreer';
 
 const localized = (max = 300) => z.object({ en: z.string().max(max).default(''), ar: z.string().max(max).default('') });
 
@@ -34,6 +32,8 @@ export const VisaSetupSchema = z.object({
   /** Muqeem's public Visa Validity Portal, linked for travellers who want to check themselves */
   officialCheckUrl: z.union([z.string().url().max(300).refine((u) => u.startsWith('https://'), 'Must be an https link'), z.literal('')]).default('https://vv.muqeem.sa/'),
   services: z.array(VisaServiceSchema).max(30).default([]),
+  /** instant checks through Tamreer (Muqeem's Visa Validity Portal API); see tamreer.ts */
+  tamreer: TamreerSettingsSchema.default({}),
 });
 export type VisaSetup = z.infer<typeof VisaSetupSchema>;
 
@@ -46,11 +46,14 @@ export const DEFAULT_VISA_SERVICES: VisaService[] = [
 ];
 
 /** What the public site needs: no WhatsApp number, active services only. */
-export function publicVisaInfo(cfg: VisaSetup) {
-  if (!cfg.enabled) return { enabled: false, services: [], officialCheckUrl: cfg.officialCheckUrl || null };
+export function publicVisaInfo(cfg: VisaSetup, checkReady = false) {
+  if (!cfg.enabled) return { enabled: false, services: [], officialCheckUrl: cfg.officialCheckUrl || null, check: null };
+  const t = cfg.tamreer;
   return {
     enabled: true,
     officialCheckUrl: cfg.officialCheckUrl || null,
+    /** instant visa check on the site (Tamreer), when switched on and its keys are saved */
+    check: checkReady && t.enabled && t.publicCheck ? { followUpService: cfg.services.some((s) => s.active && s.id === t.followUpService) ? t.followUpService : null } : null,
     services: cfg.services.filter((s) => s.active).map(({ id, name, description, price_note, ask_duration }) => ({ id, name, description, price_note, ask_duration })),
   };
 }

@@ -62,6 +62,8 @@ export interface Env {
   ALLOWED_ORIGINS?: string;
   PUBLIC_SITE_URL?: string;
   DEV_ALLOW_PRIVATE_NETWORK?: string;
+  /** local development only: send Tamreer calls to the mock server, e.g. http://localhost:8790 */
+  DEV_TAMREER_BASE?: string;
 }
 
 /** Everything a request handler needs, independent of the runtime. */
