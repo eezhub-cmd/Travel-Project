@@ -36,8 +36,11 @@ const ORBIT = `M${RIGHT} ${arc(ORY, 0, LEFT)} ${arc(ORY, 0, RIGHT)}`;
 // their translucency adds up, so it is solid at the plane and fades towards its end.
 // Lengths are in pathLength units (the orbit = 1000); the plane and the trail share one clock.
 const DUR = '16s';
-const TRAIL: Array<[length: number, width: number]> = [[480, 0.8], [410, 1.6], [340, 2.4], [270, 3.2], [200, 4], [135, 4.8], [70, 5.6]];
-const trail = () => TRAIL.map(([len, w]) => `<path d="${ORBIT}" pathLength="1000" fill="none" stroke="url(#ID-sw)" stroke-width="${w}" stroke-opacity=".5" stroke-dasharray="${len} ${1000 - len}" stroke-dashoffset="${len}">`
+const TRAIL_LAYERS = 12, TRAIL_LEN = 630, TRAIL_WIDTH = 7.2; // longest layer, thickest layer
+const TRAIL: Array<[length: number, width: number]> = Array.from({ length: TRAIL_LAYERS }, (_, i) => [
+  Math.round(TRAIL_LEN * (1 - i / TRAIL_LAYERS)), +(TRAIL_WIDTH * ((i + 1) / TRAIL_LAYERS)).toFixed(2),
+]);
+const trail = () => TRAIL.map(([len, w]) => `<path d="${ORBIT}" pathLength="1000" fill="none" stroke="url(#ID-sw)" stroke-width="${w}" stroke-opacity=".45" stroke-dasharray="${len} ${1000 - len}" stroke-dashoffset="${len}">`
   + `<animate attributeName="stroke-dashoffset" values="${len};${len - 1000}" dur="${DUR}" repeatCount="indefinite"/></path>`).join('');
 // Everything on the viewer's side of the orbit's long axis.
 const NEAR_SIDE = `M${pt(-400, 0)} L${pt(400, 0)} L${pt(400, 400)} L${pt(-400, 400)}Z`;

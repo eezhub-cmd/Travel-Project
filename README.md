@@ -93,7 +93,7 @@ Build-time variables (Cloudflare Pages → Settings → Variables, or your shell
 | `PUBLIC_API_BASE` | *(empty)* | Only if the browser must call the API on another origin. Leave empty to use the same-origin `/api` proxy. |
 | `API_DEV_URL` | `http://localhost:8787` | Local dev proxy target |
 
-**Logo.** The GraceLink Travel & Tourism logo (English only, without the Arabic line) lives in `apps/web/public/brand/`. The globe and plane are animated: the earth turns slowly and the plane flies round it with its gold trail streaming out behind it, passing behind the globe and back in front. This is plain SVG and CSS (`apps/web/src/lib/logo-mark.ts`, `src/styles/logo-mark.css`), with no JavaScript loop. For visitors whose device asks for reduced motion, the logo stands still. Speeds: the globe turns once in 60 s (`.glm-spin` in the CSS) and the plane and its trail circle once in 16 s (`DUR` in `logo-mark.ts`, where `TRAIL` sets the trail's length and thickness).
+**Logo.** The GraceLink Travel & Tourism logo (English only, without the Arabic line) lives in `apps/web/public/brand/`. The globe and plane are animated: the earth turns slowly and the plane flies round it with its gold trail streaming out behind it, passing behind the globe and back in front. This is plain SVG and CSS (`apps/web/src/lib/logo-mark.ts`, `src/styles/logo-mark.css`), with no JavaScript loop. For visitors whose device asks for reduced motion, the logo stands still. Speeds: the globe turns once in 60 s (`.glm-spin` in the CSS) and the plane and its trail circle once in 16 s (`DUR` in `logo-mark.ts`, where `TRAIL_LEN` and `TRAIL_WIDTH` set the trail's length and thickness).
 
 | File | Used for |
 |---|---|
