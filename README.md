@@ -93,14 +93,16 @@ Build-time variables (Cloudflare Pages → Settings → Variables, or your shell
 | `PUBLIC_API_BASE` | *(empty)* | Only if the browser must call the API on another origin. Leave empty to use the same-origin `/api` proxy. |
 | `API_DEV_URL` | `http://localhost:8787` | Local dev proxy target |
 
-**Logo.** The GraceLink Travel & Tourism logo (English only, without the Arabic line) lives in `apps/web/public/brand/`. To change it, replace the files and keep their names and sizes:
+**Logo.** The GraceLink Travel & Tourism logo (English only, without the Arabic line) lives in `apps/web/public/brand/`. The globe and plane are animated: the earth turns slowly and the plane flies round it, passing behind the globe and back in front. This is plain SVG and CSS (`apps/web/src/lib/logo-mark.ts`, `src/styles/logo-mark.css`), with no JavaScript loop. For visitors whose device asks for reduced motion, the logo stands still. Speeds: the globe turns once in 60 s (`.glm-spin` in the CSS) and the plane circles once in 16 s (`dur="16s"` in `logo-mark.ts`).
 
 | File | Used for |
 |---|---|
-| `gracelink-lockup-gold.webp` | Site header and admin sidebar (gold, horizontal, on dark) |
-| `gracelink-logo-gold.webp` | Site footer (gold, stacked, on dark) |
-| `gracelink-logo.webp` | Admin sign-in (blue and gold, on white) |
-| `gracelink-logo.png` | Logo for search engines (structured data) |
+| `earth-gold.webp`, `earth-white.webp` | The turning world map inside the globe (gold for dark backgrounds, white for the blue version). Natural Earth map data, public domain. |
+| `plane-gold.webp`, `plane-blue.webp` | The orbiting plane, pointing right |
+| `wordmark-gold.webp` | "TRAVEL & TOURISM / GRACELINK" next to the globe: site header and admin sidebar |
+| `wordmark-gold-tag.webp` | The same with "THE NAME YOU CAN TRUST": site footer |
+| `wordmark-blue-tag.webp` | Blue and gold text: admin sign-in, with the blue globe |
+| `gracelink-logo.png` | Still logo for search engines (structured data) |
 | `favicon-32.png`, `favicon-192.png`, `apple-touch-icon.png` | Browser tab and home-screen icons |
 
 ## Deployment

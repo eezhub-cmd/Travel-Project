@@ -2,6 +2,7 @@
 import '../styles/global.css';
 import { makeT, DICTS, localePath, type Locale } from '../lib/i18n';
 import { getContent, SITE } from '../lib/build-data';
+import { logoMarkSvg } from '../lib/logo-mark';
 
 interface Props {
   locale: Locale;
@@ -67,7 +68,8 @@ const org = {
   <header class:list={['site-header', { solid: solidHeader }]}>
     <div class="container bar">
       <a class="brand" href={localePath(locale, '/')} aria-label={contacts.brand}>
-        <img class="brand-logo" src="/brand/gracelink-lockup-gold.webp" width="228" height="52" alt="GraceLink Travel &amp; Tourism" decoding="async" />
+        <Fragment set:html={logoMarkSvg('gold', 'glm-head')} />
+        <img class="brand-word" src="/brand/wordmark-gold.webp" width="480" height="90" alt="" decoding="async" />
       </a>
       <nav class="nav" aria-label="Main">
         <a class="hide-sm" href={localePath(locale, '/') + '#deals'}>{t('nav.deals')}</a>
@@ -88,7 +90,7 @@ const org = {
     <div class="container">
       <div class="cols">
         <div>
-          <p class="footer-logo"><img src="/brand/gracelink-logo-gold.webp" width="220" height="163" alt={contacts.brand} loading="lazy" decoding="async" /></p>
+          <p class="footer-logo"><Fragment set:html={logoMarkSvg('gold', 'glm-foot')} /><img src="/brand/wordmark-gold-tag.webp" width="480" height="124" alt={contacts.brand} loading="lazy" decoding="async" /></p>
           <p>{t('hero.subtitle')}</p>
           <p><a href={localePath(locale, '/visa/')}>{t('nav.visa')} →</a></p>
         </div>
@@ -112,7 +114,9 @@ const org = {
   )}
   <script>
     import { initCurrencySelect } from '../scripts/common';
+    import { pauseLogoMarks } from '../lib/logo-mark';
     initCurrencySelect();
+    pauseLogoMarks();
   </script>
 </body>
 </html>

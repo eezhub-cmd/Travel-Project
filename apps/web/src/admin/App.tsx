@@ -9,6 +9,7 @@ import Content from './Content';
 import OwnBooking from './OwnBooking';
 import VisaServices from './VisaServices';
 import Settings from './Settings';
+import { logoMarkSvg, pauseLogoMarks } from '../lib/logo-mark';
 import Logs from './Logs';
 import Users from './Users';
 
@@ -29,6 +30,7 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const [setupToken, setSetupToken] = useState('');
   const a = useAsync<void>();
   useEffect(() => { get('/setup').then((r) => setNeedsSetup(r.needsSetup)).catch(() => setNeedsSetup(false)); }, []);
+  useEffect(() => pauseLogoMarks(), []);
   const submit = (e: Event) => {
     e.preventDefault();
     a.run(async () => {
@@ -41,7 +43,10 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
   return (
     <div class="login">
       <form class="card" onSubmit={submit}>
-        <img class="login-logo" src="/brand/gracelink-logo.webp" width="200" height="149" alt="GraceLink Travel & Tourism" />
+        <div class="login-logo">
+          <span dangerouslySetInnerHTML={{ __html: logoMarkSvg('blue', 'glm-login') }} />
+          <img src="/brand/wordmark-blue-tag.webp" width="480" height="123" alt="GraceLink Travel & Tourism" />
+        </div>
         <div class="brand-a">Admin</div>
         <h1>{needsSetup ? 'Create the super admin' : 'Sign in'}</h1>
         {needsSetup && <p class="muted">First run. Enter the SETUP_TOKEN configured on the backend (wrangler secret).</p>}
@@ -76,6 +81,7 @@ export default function App() {
     window.addEventListener('gl:logout', out);
     return () => window.removeEventListener('gl:logout', out);
   }, []);
+  useEffect(() => { if (user) pauseLogoMarks(); }, [user]);
   if (!checked) return <div class="login"><p class="muted">Loading…</p></div>;
   if (!user) return <Login onLogin={setUser} />;
 
@@ -94,7 +100,10 @@ export default function App() {
   return (
     <div class="shell">
       <aside class="side">
-        <div class="brand-a"><img src="/brand/gracelink-lockup-gold.webp" width="184" height="42" alt="GraceLink Travel & Tourism" /></div>
+        <div class="brand-a brand-side">
+          <span dangerouslySetInnerHTML={{ __html: logoMarkSvg('gold', 'glm-side') }} />
+          <img src="/brand/wordmark-gold.webp" width="480" height="90" alt="GraceLink Travel & Tourism" />
+        </div>
         <nav>
           {NAV.filter((n) => !n.min || can(user, n.min)).map((n) => (
             <a href={'#' + n.path} class={'/' + section === n.path || (n.path === '/dashboard' && !section) ? 'on' : ''}><span aria-hidden="true">{n.icon}</span> {n.label}</a>
