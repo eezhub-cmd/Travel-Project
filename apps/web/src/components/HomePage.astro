@@ -1,6 +1,5 @@
 ---
 import Base from '../layouts/Base.astro';
-import Hero from './Hero.astro';
 import SearchForm from './SearchForm.astro';
 import Journey from './Journey.astro';
 import { makeT, localePath, type Locale } from '../lib/i18n';
@@ -20,12 +19,12 @@ const priceFor = (o: string, d: string) => (o === 'RUH' ? fromRUH.find((x) => x.
 const widgets = (content.widgets || []).filter((w: any) => w.active !== false && w.placement === 'home');
 ---
 <Base locale={locale} path="/">
-  <Hero kicker={t('hero.kicker')} title={banner?.title?.[locale] || t('hero.title')} subtitle={banner?.subtitle?.[locale] || t('hero.subtitle')} />
+  <Journey locale={locale} t={t} kicker={t('hero.kicker')} title={banner?.title?.[locale] || t('hero.title')} subtitle={banner?.subtitle?.[locale] || t('hero.subtitle')} />
+  <!-- the rest of the page rises over the film's last frame (see Journey.astro) -->
+  <div class="journey-landing">
   <div class="container search-wrap" id="search">
     <SearchForm locale={locale} />
   </div>
-
-  <Journey locale={locale} t={t} />
 
   {deals.length > 0 && (
     <section class="block container" id="deals" aria-labelledby="deals-h">
@@ -95,6 +94,8 @@ const widgets = (content.widgets || []).filter((w: any) => w.active !== false &&
       <div data-widget-src={w.scriptUrl}></div>
     </section>
   ))}
+
+  </div>
 
   <script>
     import { getCurrency, getJson, money, t } from '../scripts/common';

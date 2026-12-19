@@ -1,28 +1,37 @@
 /**
- * Scroll journey (components/Journey.astro). While the section is pinned, the scroll position
- * picks a frame from the three clips, played one after another, and draws it on a canvas.
+ * Home page film (components/Journey.astro). While the section is pinned, the scroll position
+ * picks a frame from the three clips, played one after another, and draws it on a canvas. After
+ * the last frame comes the landing: the frame stays still and slides up to fill the top half,
+ * the site header (moved into the pinned view) fades back in, and the search box, which follows
+ * the section, rises into the lower half. Then the pin lets go and the page scrolls normally.
  *
  * Kept light on purpose:
- * - nothing is fetched until the page has loaded and the section is within a screen of the viewport
- *   (until then the pinned view shows its first frame as a lazy-loaded image);
- * - frames load coarse to fine (every 16th frame first, then the gaps), so scrolling works
- *   early with the nearest loaded frame and gets smoother as the rest arrive;
+ * - frames are fetched only after the page's load event, coarse to fine (every 16th frame first,
+ *   then the gaps), so scrolling works early with the nearest loaded frame;
  * - phones get smaller frames, and fewer of them;
  * - drawing happens at most once per animation frame, and only while the section is on screen;
- * - reduced motion, Data Saver or no IntersectionObserver: the stills stay and nothing loads.
+ * - reduced motion, Data Saver or no IntersectionObserver: the still banner stays, nothing loads
+ *   (decided before the first paint by the inline script in Journey.astro).
  */
 
 type Size = { width: number; height: number; frames: number[] };
 type Manifest = Record<'d' | 'm', Size>;
 
 const CONCURRENCY = 6;
+/** Scroll used by the landing, in screen heights. The film uses one screen per chapter (see global.css). */
+const LANDING = 0.5;
+/** How far the frozen frame slides up, as a share of the screen height. */
+const SLIDE = 0.25;
 
 export function initJourney(root: HTMLElement): void {
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
+  // Journey.astro's inline script has already chosen film (is-live) or still banner before the first
+  // paint: reduced motion, Data Saver or no IntersectionObserver keep the banner.
+  if (!root.classList.contains('is-live')) return;
+  const pin = root.querySelector<HTMLElement>('.journey-pin');
+  const stage = root.querySelector<HTMLElement>('.journey-stage');
   const canvas = root.querySelector<HTMLCanvasElement>('.journey-canvas');
   const ctx = canvas?.getContext('2d', { alpha: false });
-  if (reduce || saveData || !canvas || !ctx || !('IntersectionObserver' in window)) return;
+  if (!pin || !stage || !canvas || !ctx) { root.classList.remove('is-live'); return; }
 
   const manifest = JSON.parse(root.dataset.manifest || '{}') as Manifest;
   const key: 'd' | 'm' = Math.max(innerWidth, innerHeight) < 900 ? 'm' : 'd';
@@ -36,20 +45,23 @@ export function initJourney(root: HTMLElement): void {
   const total = urls.length;
   const frames: (HTMLImageElement | undefined)[] = new Array(total);
 
+  const intro = root.querySelector<HTMLElement>('[data-intro]');
   const caps = [...root.querySelectorAll<HTMLElement>('[data-cap]')];
-  const cta = root.querySelector<HTMLElement>('.journey-cta');
+  const hint = root.querySelector<HTMLElement>('.journey-hint');
   const bar = root.querySelector<HTMLElement>('.journey-progress span');
-
-  root.classList.add('is-live');
+  // The site header lives in the pinned view, so it can fade out for the film and come back over the frozen frame.
+  const header = document.querySelector<HTMLElement>('.site-header');
+  if (header) pin.prepend(header);
 
   let target = 0; // frame the scroll position asks for
   let drawn = -1; // frame on the canvas
   let pending = false;
-  let visible = false;
+  let visible = true;
+  const filmShare = size.frames.length / (size.frames.length + LANDING);
 
   const progress = () => {
     const r = root.getBoundingClientRect();
-    const run = r.height - innerHeight;
+    const run = r.height - pin.offsetHeight;
     return run > 0 ? Math.min(1, Math.max(0, -r.top / run)) : 0;
   };
 
@@ -75,17 +87,23 @@ export function initJourney(root: HTMLElement): void {
   const update = () => {
     pending = false;
     const p = progress();
-    target = Math.round(p * (total - 1));
+    const film = Math.min(1, p / filmShare); // 0..1 through the frames
+    const land = Math.max(0, (p - filmShare) / (1 - filmShare)); // 0..1 through the landing
+    target = Math.round(film * (total - 1));
     const j = nearestLoaded(target);
     if (j >= 0 && j !== drawn) draw(j);
-    // captions: each chapter's caption shows through the middle of its stretch
+
+    intro?.classList.toggle('on', film < 0.02);
+    hint?.classList.toggle('on', film < 0.02);
     caps.forEach((el, c) => {
       const a = starts[c] / total, b = (starts[c + 1] ?? total) / total;
-      const local = (p - a) / (b - a);
-      el.classList.toggle('on', local > 0.06 && local < (c === caps.length - 1 ? 0.78 : 0.86));
+      const local = (film - a) / (b - a);
+      el.classList.toggle('on', land === 0 && local > (c === 0 ? 0.12 : 0.06) && local < (c === caps.length - 1 ? 0.8 : 0.88));
     });
-    cta?.classList.toggle('on', p > 0.84);
-    if (bar) bar.style.transform = `scaleX(${p})`;
+    header?.classList.toggle('is-away', film >= 0.02 && land < 0.35);
+    root.classList.toggle('landed', land > 0);
+    stage.style.transform = land > 0 ? `translate3d(0, ${(-SLIDE * pin.offsetHeight * land).toFixed(1)}px, 0)` : '';
+    if (bar) bar.style.transform = `scaleX(${film})`;
   };
   const schedule = () => { if (!pending && visible) { pending = true; requestAnimationFrame(update); } };
 
@@ -118,19 +136,11 @@ export function initJourney(root: HTMLElement): void {
       if (visible && (drawn < 0 || Math.abs(i - target) < Math.abs(drawn - target))) schedule();
     }, () => { /* skip a frame that failed; neighbours stand in */ }).then(() => loadOne());
   };
-  // start once the section is near, but never before the page itself has finished loading
-  let started = false;
-  const pageLoaded = new Promise<void>((r) => (document.readyState === 'complete' ? r() : addEventListener('load', () => r(), { once: true })));
-  const start = () => {
-    if (started) return;
-    started = true;
-    pageLoaded.then(() => {
-      const go = () => { for (let k = 0; k < CONCURRENCY; k++) loadOne(); };
-      if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 1500 }); else setTimeout(go, 200);
-    });
-  };
+  // never compete with the page itself: start after the load event, when the browser is idle
+  const go = () => { for (let k = 0; k < CONCURRENCY; k++) loadOne(); };
+  const idle = () => ('requestIdleCallback' in window ? requestIdleCallback(go, { timeout: 1500 }) : setTimeout(go, 200));
+  if (document.readyState === 'complete') idle(); else addEventListener('load', idle, { once: true });
 
-  new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) start(); }, { rootMargin: '100% 0px' }).observe(root);
   new IntersectionObserver((entries) => {
     visible = entries.some((e) => e.isIntersecting);
     if (visible) schedule();

@@ -105,13 +105,13 @@ Build-time variables (Cloudflare Pages → Settings → Variables, or your shell
 | `gracelink-logo.png` | Still logo for search engines (structured data) |
 | `favicon-32.png`, `favicon-192.png`, `apple-touch-icon.png` | Browser tab and home-screen icons |
 
-**Scroll journey.** Below the search box on the home page, a paper plane flies over an old city, through the souks and along the river at sunset. The section stays pinned while the visitor scrolls, and the scroll position picks the frame. The three clips came from `1.zip`, `3.zip` and `2.zip` in the GRACE folder on Google Drive, in that order, because the end of 3 is the start of 2.
+**Home page film.** The home page opens with a film: a paper plane flies over an old city, through the souks and along the river at sunset. The page title is shown over the first frame, and the section stays pinned while scrolling plays the film. The menu bar steps aside during the film. At the end, the last frame stays still and slides up to fill the top half of the screen. The menu bar comes back over it, and the search box rises into the lower half, overlapping the frame's foot. From there the page scrolls normally, with frame, menu and search together forming the page's header. The three clips came from `1.zip`, `3.zip` and `2.zip` in the GRACE folder on Google Drive, in that order, because the end of 3 is the start of 2.
 
-- **Files:** `apps/web/public/journey/d/` holds about 6 MB of 848 px frames for desktops and tablets (every second frame). `apps/web/public/journey/m/` holds about 3 MB of 640 px frames for phones (every third frame). The frame counts are in `apps/web/src/lib/journey-manifest.json`.
-- **Speed:** nothing downloads until the page has finished loading and the visitor is within a screen of the section. Frames then load coarse to fine, so scrolling works early and gets smoother. The headline stays the largest element on first paint, and the section causes no layout shift.
-- **Fallback:** without JavaScript, with reduced motion or with Data Saver on, the section shows three stills with their captions instead.
-- **Captions:** the text is in `journey.*` in `apps/web/src/lib/i18n.ts` (English and Arabic). The admin Translations page can override it like any other text.
-- **Changing the length:** each clip takes 130% of the screen height to scroll through (`.journey.is-live` in `global.css`).
+- **Files:** `apps/web/public/journey/d/` holds about 6 MB of 848 px frames for desktops and tablets (every second frame). `apps/web/public/journey/m/` holds about 3 MB of 640 px frames for phones (every third frame). The frame counts are in `apps/web/src/lib/journey-manifest.json`. The code is in `apps/web/src/components/Journey.astro` and `apps/web/src/scripts/journey.ts`.
+- **Speed:** only the first frame is requested with the page. The other frames load after the page's load event, coarse to fine, so scrolling works early and gets smoother. Film or still banner is chosen before the first paint, so the layout never shifts.
+- **Fallback:** without JavaScript, with reduced motion or with Data Saver on, the top of the page is a still banner with the title and the search box right below it.
+- **Text:** the title and subtitle come from the CMS banner, or from `hero.*` in `apps/web/src/lib/i18n.ts`. The captions and "Scroll to explore" are `journey.*`. All of them can be overridden on the admin Translations page.
+- **Timing:** each clip takes one screen height of scrolling, and the landing takes half a screen (`.journey.is-live` in `global.css` and `LANDING` in `journey.ts`). `SLIDE` in `journey.ts` sets how far the frozen frame slides up.
 - **Replacing the film:** unpack the new PNG frame sequences into folders, then run `python3 tools/encode-journey.py <clip 1> <clip 2> <clip 3>` (it needs Pillow).
 
 ## Deployment
