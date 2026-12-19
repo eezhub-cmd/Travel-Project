@@ -116,6 +116,8 @@ Build-time variables (Cloudflare Pages → Settings → Variables, or your shell
 
 ## Deployment
 
+The test server is already running; see [Test server (staging)](#test-server-staging). The steps below set up production.
+
 ### 1. Backend: Cloudflare Worker + D1
 
 ```bash
@@ -164,6 +166,34 @@ Add your custom domain to the Pages project, open `https://<domain>/admin/`, ent
 7. **LiteAPI hotels** (optional): import `examples/connectors/liteapi-hotels.json`. See [LiteAPI hotels](#liteapi-hotels).
 
 Updating an existing deployment: run `npm run db:migrate:remote` in `apps/api` before `npm run deploy`, so new migrations (such as `0002_own_booking.sql`, `0003_visa_requests.sql` and `0004_tamreer.sql`) are applied.
+
+## Test server (staging)
+
+A live test copy of the whole platform runs on Cloudflare, separate from production. It rebuilds by itself on every push to any branch except `main`.
+
+| Part | Where | What it uses |
+| --- | --- | --- |
+| Site | `https://claude-gracious-feynman-8ixz.gracelink-web.pages.dev` (Pages project `gracelink-web`, preview deployments) | `[env.preview]` in `apps/web/wrangler.toml` binds `/api` to the staging Worker |
+| Admin | the site's `/admin/` | first run asks for the staging `SETUP_TOKEN` |
+| Backend | `https://gracelink-api-staging.gracelink.workers.dev` (Worker `gracelink-api-staging`) | `env.staging` in `apps/api/wrangler.jsonc` |
+| Database | D1 `gracelink-staging` (Western Europe) | its own data: connectors, keys, users, clicks and content are not shared with production |
+
+How it works:
+
+- **Site builds (Cloudflare Pages Git integration):**
+  - Root directory `apps/web`, build command `cd ../.. && npm ci && npm run build:web`, output `dist`.
+  - Every branch except `main` gets a preview deployment. The address is the branch name shortened to 28 characters, followed by `.gracelink-web.pages.dev`.
+  - Production deployments of `main` are switched off until production is set up.
+- **Backend builds (Workers Builds):** the trigger "Staging (every branch except main)" runs `npm ci` and then `npm run deploy:staging` (in `apps/api`). That applies new database migrations first, then deploys.
+- **Test-site builds stay out of search engines:** a Pages build of any branch other than `PRODUCTION_BRANCH` (default `main`) adds `noindex` to every page, serves a `robots.txt` that blocks everything, and reads its build data from the staging API. `SITE_NOINDEX=1` does the same for any other build. Cloudflare also sends `X-Robots-Tag: noindex` on preview addresses.
+- **Secrets:** the staging Worker has its own `ENCRYPTION_KEY`, `IP_HASH_SALT` and `SETUP_TOKEN`, set on Cloudflare only. Keys saved in the staging admin can't be read by production, and the reverse is true too.
+- **Your current live site isn't touched:** the `gracelink-website` Worker and your DNS are left alone.
+
+Deploying by hand instead (needs `npx wrangler login`): `npm run deploy:staging --workspace apps/api` for the backend, and `SITE_NOINDEX=1 API_BUILD_URL=https://gracelink-api-staging.gracelink.workers.dev npm run build:web && cd apps/web && npx wrangler pages deploy dist --project-name gracelink-web --branch staging` for the site.
+
+Testing from another branch: its site address will differ. Change `PUBLIC_SITE_URL` in `env.staging` (used for click-tracking redirects and postback links) if you want that branch to be the main test site.
+
+Want the test site private? In the Pages project, under Settings → General → Access policy, switch on Cloudflare Access for preview deployments. Only people you allow by email can then open it.
 
 ## GraceLink fares: flights issued by your team, booked over WhatsApp
 
