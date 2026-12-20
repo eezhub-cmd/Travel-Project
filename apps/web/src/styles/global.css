@@ -63,41 +63,58 @@ button, input, select { font: inherit; color: inherit; }
 
 /* ---------- search card ---------- */
 .search-wrap { position: relative; z-index: 5; margin-top: -120px; }
-.search-card { background: rgba(255,255,255,.97); color: var(--ink); border-radius: calc(var(--radius) + 4px); box-shadow: var(--shadow); padding: 1rem; }
-@supports (backdrop-filter: blur(8px)) { .search-card { background: rgba(255,255,255,.92); backdrop-filter: blur(14px); } }
-.tabs { display: flex; gap: .25rem; overflow-x: auto; scrollbar-width: none; margin: -.25rem 0 .75rem; }
-.tabs button { flex: none; border: 0; background: transparent; padding: .55rem .9rem; border-radius: 999px; font-weight: 600; color: var(--muted); cursor: pointer; display: inline-flex; gap: .4rem; align-items: center; }
-.tabs button[aria-selected="true"] { background: var(--navy); color: #fff; }
-.trip-types { display: flex; gap: .4rem; flex-wrap: wrap; margin-bottom: .75rem; }
-.chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: .35rem .8rem; font-size: .88rem; cursor: pointer; }
-.chip[aria-pressed="true"], .chip.on { border-color: var(--navy); background: var(--navy); color: #fff; }
-.fields { display: grid; gap: .5rem; grid-template-columns: 1fr; }
-.field { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: .45rem .8rem .5rem; min-width: 0; }
-.field:focus-within { border-color: var(--navy); box-shadow: 0 0 0 3px rgba(14,23,53,.12); }
-.field label, .field .lbl { display: block; font-size: .72rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+/* Transparent glass: what is behind shows through, blurred; a light border and a soft shadow keep the edge.
+   Without backdrop-filter the glass is simply more opaque. */
+.search-card { --glass: rgba(255,255,255,.62); --glass-edge: rgba(255,255,255,.78);
+  background: var(--glass); color: var(--ink); border: 1px solid var(--glass-edge); border-radius: calc(var(--radius) + 4px);
+  box-shadow: 0 18px 40px -22px rgba(7,11,26,.55), inset 0 1px 0 rgba(255,255,255,.7), 0 0 0 1px rgba(14,23,53,.06); padding: .75rem; }
+@supports (backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px)) {
+  .search-card { --glass: rgba(255,255,255,.3); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); } }
+/* glass buttons: clear when off, tinted navy (white text) when on */
+.tabs { display: flex; gap: .25rem; overflow-x: auto; scrollbar-width: none; margin: -.15rem 0 .5rem; }
+.tabs button, .chip, .swap { border: 1px solid rgba(255,255,255,.75); background: rgba(255,255,255,.4); color: var(--ink);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: inset 0 1px 0 rgba(255,255,255,.65), 0 2px 8px -4px rgba(7,11,26,.3); }
+.tabs button { flex: none; padding: .35rem .8rem; border-radius: 999px; font-weight: 600; font-size: .9rem; cursor: pointer; display: inline-flex; gap: .4rem; align-items: center; }
+.tabs button:hover, .chip:hover, .swap:hover { background: rgba(255,255,255,.58); }
+.tabs button[aria-selected="true"], .chip[aria-pressed="true"], .chip.on { background: rgba(14,23,53,.72); border-color: rgba(255,255,255,.4); color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 4px 12px -6px rgba(7,11,26,.6); }
+.trip-types { display: flex; gap: .35rem; flex-wrap: wrap; margin-bottom: .5rem; }
+.chip { border-radius: 999px; padding: .22rem .7rem; font-size: .84rem; cursor: pointer; }
+.fields { display: grid; gap: .4rem; grid-template-columns: 1fr; }
+.field { position: relative; background: rgba(255,255,255,.55); border: 1px solid rgba(255,255,255,.8); border-radius: 10px; padding: .3rem .7rem .32rem; min-width: 0;
+  box-shadow: inset 0 1px 2px rgba(7,11,26,.06); }
+.field:focus-within { background: rgba(255,255,255,.78); border-color: var(--navy); box-shadow: 0 0 0 3px rgba(14,23,53,.14); }
+.field label, .field .lbl { display: block; font-size: .68rem; font-weight: 600; color: #3c4560; text-transform: uppercase; letter-spacing: .06em; }
 [dir="rtl"] .field label, [dir="rtl"] .field .lbl { letter-spacing: 0; }
-.field input, .field select, .field .val { width: 100%; border: 0; outline: 0; background: transparent; padding: .15rem 0 0; font-size: 1rem; font-weight: 600; min-height: 1.6rem; }
+.field input, .field select, .field .val { width: 100%; border: 0; outline: 0; background: transparent; color: var(--ink); padding: .1rem 0 0; font-size: .95rem; font-weight: 600; min-height: 1.4rem; }
+.field input::placeholder { color: #5b6480; }
 .field .val { text-align: start; cursor: pointer; }
 .od { display: grid; grid-template-columns: 1fr; gap: .5rem; position: relative; }
-.swap { position: absolute; inset-inline-end: 12px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: #fff; cursor: pointer; z-index: 2; display: grid; place-items: center; }
+.swap { position: absolute; inset-inline-end: 12px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; cursor: pointer; z-index: 2; display: grid; place-items: center; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; border: 0; border-radius: 12px; padding: .9rem 1.4rem; font-weight: 700; cursor: pointer; text-decoration: none; }
 .btn-gold { background: linear-gradient(180deg, var(--gold), var(--gold-strong)); color: var(--night); box-shadow: 0 8px 20px -10px rgba(200,150,63,.9); }
 .btn-gold:hover { filter: brightness(1.05); }
 .btn-navy { background: var(--navy); color: #fff; }
 .btn-ghost { background: transparent; border: 1px solid var(--line); }
-.search-btn { min-height: 56px; width: 100%; font-size: 1.05rem; }
+.search-btn { min-height: 46px; width: 100%; font-size: 1rem; padding-block: .6rem; }
+/* the search button: gold glass */
+.search-card .btn-gold { background: linear-gradient(180deg, rgba(232,192,120,.82), rgba(200,150,63,.82)); border: 1px solid rgba(255,255,255,.6);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 8px 18px -10px rgba(160,110,30,.9); }
+.search-card .link-btn { color: var(--navy); }
+.search-card .form-foot { margin-top: .45rem; }
+.search-card .check, .search-card .powered { color: #3c4560; }
 .form-foot { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: .75rem; flex-wrap: wrap; }
 .check { display: inline-flex; align-items: center; gap: .45rem; font-size: .9rem; color: var(--muted); }
 .legs .leg { display: grid; gap: .5rem; grid-template-columns: 1fr; padding-bottom: .5rem; border-bottom: 1px dashed var(--line); margin-bottom: .5rem; }
 .legs .leg:last-child { border-bottom: 0; }
 .link-btn { background: none; border: 0; color: var(--navy); font-weight: 600; cursor: pointer; padding: .25rem 0; text-decoration: underline; }
 @media (min-width: 760px) {
-  .search-card { padding: 1.25rem 1.25rem 1.1rem; }
+  .search-card { padding: .85rem .95rem .7rem; }
   .od { grid-template-columns: 1fr 1fr; }
   .swap { inset-inline-end: auto; inset-inline-start: calc(50% - 18px); }
   .fields.flights { grid-template-columns: 2fr 1fr 1fr 1.1fr auto; align-items: stretch; }
   .fields.hotels, .fields.generic { grid-template-columns: 2fr 1fr 1fr 1.1fr auto; }
-  .search-btn { width: auto; min-width: 140px; }
+  .search-btn { width: auto; min-width: 130px; }
   .legs .leg { grid-template-columns: 2fr 1fr auto; align-items: center; }
 }
 
@@ -324,7 +341,10 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 /* The site header sits in the pinned view: away during the film, back over the frozen frame. */
 /* Landing: the block after the film starts half a screen early, so it rises into the lower half while the
    frame slides up; the search card overlaps the frame's foot. */
-.journey.is-live ~ .journey-landing { margin-top: -50vh; margin-top: -50svh; }
+.journey.is-live ~ .journey-landing { margin-top: -50vh; margin-top: -50svh;
+  /* the picture shows through behind the glass search box: the paper starts where the slid-up picture ends
+     (--reveal, set by scripts/journey.ts), fading in over the last 90px */
+  background: linear-gradient(180deg, transparent 0, transparent calc(var(--reveal, 0px) - 90px), var(--paper) var(--reveal, 0px)); }
 .journey.is-live ~ .journey-landing .search-wrap { margin-top: -64px; }
 /* Screens held upright play the portrait film (m); caption titles follow the film shown */
 /* ---------- home: the jet lands on a runway along the top of the search box ---------- */

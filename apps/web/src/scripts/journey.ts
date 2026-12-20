@@ -76,6 +76,8 @@ export function initJourney(root: HTMLElement): void {
     root.classList.toggle('landed', land > 0);
     stage.style.transform = land > 0 ? `translate3d(0, ${(-SLIDE * pin.offsetHeight * land).toFixed(1)}px, 0)` : '';
     if (bar) bar.style.transform = `scaleX(${story})`;
+    // the picture shows through behind the glass search box, down to where the slid-up picture ends
+    if (landing) landing.style.setProperty('--reveal', `${Math.max(0, stage.getBoundingClientRect().bottom - landing.getBoundingClientRect().top).toFixed(0)}px`);
     // the dark veil that keeps the text readable over space lifts as the camera comes down into the blue sky
     root.style.setProperty('--veil', (land > 0 ? 0.15 : 1 - 0.65 * Math.min(1, Math.max(0, (story - 0.66) / 0.2))).toFixed(3));
     // the jet: from far off in the sky, once below the clouds, down to the runway, measured in screens of scroll
