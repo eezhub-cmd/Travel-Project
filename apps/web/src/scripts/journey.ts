@@ -19,8 +19,11 @@ import { createSpaceScene, type SpaceScene } from './space-scene';
 const LANDING = 0.5;
 /** Where each chapter starts and ends, as a share of the story: the last one, the dive from orbit to the ground, gets half. */
 const BOUNDS = [0, 0.25, 0.5, 1];
-/** How far the frozen picture slides up, as a share of the screen height. */
+/** How far the frozen picture slides up at most, as a share of the screen height. It slides less where the search
+ *  box is tall (phones), so that the picture still reaches below the box and shows through all of its glass. */
 const SLIDE = 0.25;
+/** Picture kept below the search box's foot, in pixels (the page background fades in over the last 90). */
+const BELOW_BOX = 110;
 /** How slowly the jet follows the scroll (seconds to cover most of the gap). */
 const JET_EASE = 0.45;
 /** Where in the story the jet appears: once the camera has come out below the clouds. */
@@ -41,9 +44,11 @@ export function initJourney(root: HTMLElement): void {
   const caps = [...root.querySelectorAll<HTMLElement>('[data-cap]')];
   const hint = root.querySelector<HTMLElement>('.journey-hint');
   const bar = root.querySelector<HTMLElement>('.journey-progress span');
+  let box: HTMLElement | null = null;
   // the block after the section: the search box, with the jet that lands on it (flown in by placeJet below)
   let landing: HTMLElement | null = null;
   for (let el = root.nextElementSibling; el && !landing; el = el.nextElementSibling) if (el instanceof HTMLElement && el.classList.contains('journey-landing')) landing = el;
+  box = landing?.querySelector<HTMLElement>('.search-card') ?? null;
 
   let scene: SpaceScene | null = null;
   let pending = false;
@@ -74,7 +79,14 @@ export function initJourney(root: HTMLElement): void {
       el.classList.toggle('on', land === 0 && local > (c === 0 ? 0.12 : 0.06) && local < (c === caps.length - 1 ? 0.85 : 0.88));
     });
     root.classList.toggle('landed', land > 0);
-    stage.style.transform = land > 0 ? `translate3d(0, ${(-SLIDE * pin.offsetHeight * land).toFixed(1)}px, 0)` : '';
+    let slide = SLIDE * pin.offsetHeight;
+    if (box) {
+      // where the box's foot will be once the landing is over (the pin is then at the top of the screen)
+      const r = root.getBoundingClientRect();
+      const footAtEnd = box.getBoundingClientRect().bottom - (r.top + (r.height - pin.offsetHeight));
+      slide = Math.min(slide, Math.max(0, pin.offsetHeight - footAtEnd - BELOW_BOX));
+    }
+    stage.style.transform = land > 0 ? `translate3d(0, ${(-slide * land).toFixed(1)}px, 0)` : '';
     if (bar) bar.style.transform = `scaleX(${story})`;
     // the picture shows through behind the glass search box, down to where the slid-up picture ends
     if (landing) landing.style.setProperty('--reveal', `${Math.max(0, stage.getBoundingClientRect().bottom - landing.getBoundingClientRect().top).toFixed(0)}px`);
