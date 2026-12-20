@@ -24,6 +24,7 @@ uniform float uF;         // focal length (1 / tan of half the field of view acr
 uniform vec3 uEarth;      // Earth centre
 uniform mat3 uEarthRot;   // view → Earth surface (longitude/latitude) frame
 uniform float uCloudShift;
+uniform vec2 uWind;       // how far the low clouds have drifted (they also slowly change shape)
 uniform vec3 uSun;        // unit direction towards the Sun
 uniform float uSunVis;    // how much of the Sun's disc is not hidden (0..1)
 uniform vec3 uSunScreen;  // Sun position on screen (x, y in shorter-side units) and how much it is on screen
@@ -213,7 +214,7 @@ void main() {
       vec3 right = normalize(vec3(1.0, 0.0, 0.0) - up * up.x);
       vec2 q = vec2(dot(nc, right), dot(nc, cross(right, up)));
       float w = 0.06 + tC * 2.5;                                     // softer far away, where it would shimmer
-      float puff = fbm(q * 900.0) * 0.75 + fbm(q * 4000.0 + 7.0) * 0.25 * (1.0 - smoothstep(0.0, 0.02, tC));
+      float puff = fbm((q + uWind) * 900.0) * 0.75 + fbm((q + uWind * 1.7) * 4000.0 + 7.0) * 0.25 * (1.0 - smoothstep(0.0, 0.02, tC));
       float cov = smoothstep(0.47 - w, 0.6 + w * 0.5, puff);
       float lit = smoothstep(-0.05, 0.3, dot(nc, uSun));
       float thick = smoothstep(0.5, 0.85, puff);

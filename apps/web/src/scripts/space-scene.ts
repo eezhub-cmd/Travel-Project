@@ -7,7 +7,8 @@
  *
  * Keeping it fast:
  * - it draws when the scroll position changes, easing towards it, and otherwise about 30 times a
- *   second for the Earth's slow spin; never while off screen or in a background tab;
+ *   second for the Earth's slow spin and, low down, the drifting clouds; never while off screen or
+ *   in a background tab;
  * - the drawing size follows the screen (pixel density capped at 2, about 8.3 million pixels at
  *   most) and steps down by itself if a device cannot keep up;
  * - textures load after the page has finished loading: a light 2K set first (about 0.7 MB), then
@@ -32,6 +33,8 @@ const MAX_PIXELS = 3840 * 2160;
 const SPIN_RATE = 1.5;
 /** While only the spin moves the picture, draw at most this often (ms): it moves too slowly to need more. */
 const IDLE_FRAME = 33;
+/** How fast the low clouds drift, in Earth radii per second (a gentle breeze; they also slowly change shape). */
+const WIND: [number, number] = [0.8e-5, 0.3e-5];
 
 // ---------- the story, as keyframes over the scroll (0 = top, 1 = end of the last chapter) ----------
 // Camera height above the ground, as log10 of Earth radii: from space, down through the clouds
@@ -190,7 +193,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
   gl.bindVertexArray(vao);
   const u = (name: string) => gl.getUniformLocation(prog, name);
   const U = {
-    res: u('uRes'), halfMin: u('uHalfMin'), f: u('uF'), earth: u('uEarth'), earthRot: u('uEarthRot'), cloudShift: u('uCloudShift'),
+    res: u('uRes'), halfMin: u('uHalfMin'), f: u('uF'), earth: u('uEarth'), earthRot: u('uEarthRot'), cloudShift: u('uCloudShift'), wind: u('uWind'),
     sun: u('uSun'), sunVis: u('uSunVis'), sunScreen: u('uSunScreen'),
     starRot: u('uStarRot'), exposure: u('uExposure'),
   };
@@ -228,6 +231,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
   // ---------- drawing ----------
   let target = 0, shown = 0, visible = true, ready = false, raf = 0, last = 0, lastDraw = 0;
   let spin = 0;                          // degrees the Earth has turned since the scene started
+  let breeze = 0;                        // seconds the low clouds have drifted
   const spinning = !opts.best;           // the stills show the opening exactly
   let quality = 1;                       // steps down if frames take too long
   const slow: number[] = [];
@@ -253,6 +257,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     gl.uniform3fv(U.earth, fr.earth);
     gl.uniformMatrix3fv(U.earthRot, false, fr.earthRot);
     gl.uniform1f(U.cloudShift, fr.cloudShift);
+    gl.uniform2f(U.wind, WIND[0] * breeze, WIND[1] * breeze);
     gl.uniform3fv(U.sun, fr.sun);
     gl.uniform1f(U.sunVis, fr.sunVis);
     gl.uniform3fv(U.sunScreen, fr.sunScreen);
@@ -278,14 +283,17 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     last = now;
     const rate = spinning ? SPIN_RATE * (1 - smooth(0.47, 0.7, shown)) : 0;
     spin += rate * dt;
+    // the spin stops as the camera comes down; from then on the low clouds drift instead
+    const drift = spinning ? smooth(0.55, 0.65, shown) : 0;
+    breeze += drift * dt;
+    const idling = rate > 0 || drift > 0;
     if (moving) {
       const gap = target - shown;
       shown = Math.abs(gap) < 1e-4 ? target : shown + gap * (1 - Math.exp(-dt / 0.12));
     }
-    // only the slow spin is moving: about 30 frames a second is plenty
-    if (moving || (rate > 0 && now - lastDraw >= IDLE_FRAME)) { draw(); lastDraw = now; }
-    // keep going while something moves; down in the sky the picture is still, so drawing stops
-    if (rate > 0 || shown !== target) raf = requestAnimationFrame(tick);
+    // only the slow spin or the clouds move: about 30 frames a second is plenty
+    if (moving || (idling && now - lastDraw >= IDLE_FRAME)) { draw(); lastDraw = now; }
+    if (idling || shown !== target) raf = requestAnimationFrame(tick);
     else last = 0;
   };
   const kick = () => { if (!raf && ready && visible) raf = requestAnimationFrame(tick); };

@@ -328,15 +328,11 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .journey.is-live ~ .journey-landing .search-wrap { margin-top: -64px; }
 /* Screens held upright play the portrait film (m); caption titles follow the film shown */
 /* ---------- home: the jet lands on a runway along the top of the search box ---------- */
-/* --jet goes 0 → 1 while the search box arrives (scripts/journey.ts); it stays at 1 without the moving opening */
-.journey-landing { --jet: 1; --strip: 40px; }
-.journey.is-live ~ .journey-landing { --jet: 0; }
-.landing-jet { position: absolute; z-index: 2; left: max(.25rem, 2%); bottom: calc(100% - var(--strip) * .62); width: min(64vw, 500px); pointer-events: none;
-  transform-origin: 62% 100%;
-  /* out of the sky: from high up and far away (small), down the glide path to touch down on the runway at full size */
-  transform: translate3d(calc((1 - var(--jet)) * -34vw), calc((1 - var(--jet)) * -52vh), 0) scale(calc(.24 + .76 * var(--jet))) rotate(calc((1 - var(--jet)) * 5deg));
-  opacity: min(1, calc(var(--jet) * 4)); }
-.journey.is-live ~ .journey-landing .landing-jet { will-change: transform, opacity; }
+/* With the moving opening, scripts/journey.ts flies the jet in from the sky (inline transform and opacity) and lets
+   it rest here, on the runway */
+.journey-landing { --strip: 40px; }
+.landing-jet { position: absolute; z-index: 2; left: max(.25rem, 1%); bottom: calc(100% - var(--strip) * .62); width: min(84vw, 640px); pointer-events: none; }
+.journey.is-live ~ .journey-landing .landing-jet { opacity: 0; will-change: transform, opacity; }
 .landing-jet img { display: block; width: 100%; height: auto; filter: drop-shadow(0 14px 10px rgba(0,0,0,.35)); }
 /* still banner (reduced motion, Data Saver, no JavaScript): the title is on the left, so the jet waits on the right, smaller */
 .journey:not(.is-live) ~ .journey-landing .landing-jet { left: auto; right: max(.25rem, 3%); width: min(42vw, 360px); }
