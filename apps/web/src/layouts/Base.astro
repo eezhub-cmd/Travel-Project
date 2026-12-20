@@ -118,5 +118,21 @@ const org = {
     initCurrencySelect();
     pauseLogoMarks();
   </script>
+  <!-- The header stays at the top of the screen. Over the home page opening it is see-through; once the content after the
+       picture (marked data-header-until) reaches it, or as soon as a page without one scrolls, it gets a background. -->
+  <script is:inline>
+    (function () {
+      var h = document.querySelector('.site-header');
+      if (!h || h.classList.contains('solid')) return;
+      var until = document.querySelector('[data-header-until]'), busy = false;
+      function check() {
+        busy = false;
+        var past = until ? until.getBoundingClientRect().top <= h.offsetHeight + 1 : scrollY > 8;
+        h.classList.toggle('scrolled', past);
+      }
+      addEventListener('scroll', function () { if (!busy) { busy = true; requestAnimationFrame(check); } }, { passive: true });
+      check();
+    })();
+  </script>
 </body>
 </html>

@@ -38,6 +38,7 @@ out vec4 outColor;
 
 const float PI = 3.14159265359;
 const float ATMOS = 0.035;            // atmosphere height, Earth radii (drawn thicker than the real one)
+const float CLOUD_ALT = 0.0004;       // a layer of small clouds about 2.5 km up, seen once the camera is low
 const vec3 SUN_COLOR = vec3(1.0, 0.95, 0.88);
 const vec3 SKY_BLUE = vec3(0.30, 0.55, 1.0);
 const vec3 SUNSET = vec3(1.0, 0.45, 0.16);
@@ -190,16 +191,6 @@ void main() {
     surf = mix(surf, haze, fres * 0.75 * dayside * (1.0 - inside)) + haze * fres * 0.35 * (1.0 - inside);
     surf += SUNSET * exp(-abs(ndl) * 40.0) * 0.012 * (1.0 - cloud * 0.5);
 
-    // close to the ground: a deck of small clouds below, too fine for the cloud map
-    if (inside > 0.01) {
-      vec3 right = normalize(vec3(1.0, 0.0, 0.0) - up * up.x);
-      vec2 q = vec2(dot(n, right), dot(n, cross(right, up))) * 240.0;
-      float w = 0.08 + tE * 2.5;                       // softer far away, where it would shimmer
-      float puff = fbm(q);
-      float cov = smoothstep(0.5 - w, 0.62 + w * 0.5, puff) * inside;
-      vec3 deck = mix(vec3(0.62, 0.7, 0.85), SUN_COLOR * 1.15, smoothstep(0.52, 0.8, puff)) * smoothstep(-0.05, 0.3, ndl);
-      surf = mix(surf, deck, cov * 0.92);
-    }
     // seen from inside the atmosphere, the ground fades into the sky towards the horizon
     float fog = inside * (1.0 - exp(-tE * 16.0));
     surf = mix(surf, skyFrom(normalize(rd + up * 0.02), up, alt) * 0.95, fog);
@@ -207,6 +198,34 @@ void main() {
   } else {
     col = stars(rd, pixelAngle) * (1.0 - inside);
     if (inside > 0.0) col = mix(col, skyFrom(rd, up, alt), inside);
+  }
+
+  // low down: a layer of small clouds, too fine for the cloud map. From above it is a bright deck;
+  // from below, a cloudy sky; passing through it, everything turns white.
+  if (inside > 0.01) {
+    float rc = 1.0 + CLOUD_ALT;
+    float b = dot(-uEarth, rd);
+    float hh = b * b - (dot(uEarth, uEarth) - rc * rc);
+    float tC = -1.0;
+    if (hh > 0.0) { float sq = sqrt(hh); tC = alt > CLOUD_ALT ? -b - sq : -b + sq; }
+    if (tC > 0.0 && (tE < 0.0 || tC < tE)) {
+      vec3 nc = normalize(rd * tC - uEarth);
+      vec3 right = normalize(vec3(1.0, 0.0, 0.0) - up * up.x);
+      vec2 q = vec2(dot(nc, right), dot(nc, cross(right, up)));
+      float w = 0.06 + tC * 2.5;                                     // softer far away, where it would shimmer
+      float puff = fbm(q * 900.0) * 0.75 + fbm(q * 4000.0 + 7.0) * 0.25 * (1.0 - smoothstep(0.0, 0.02, tC));
+      float cov = smoothstep(0.47 - w, 0.6 + w * 0.5, puff);
+      float lit = smoothstep(-0.05, 0.3, dot(nc, uSun));
+      float thick = smoothstep(0.5, 0.85, puff);
+      vec3 cloudCol;
+      if (alt > CLOUD_ALT) cloudCol = mix(vec3(0.62, 0.7, 0.85), SUN_COLOR * 1.15, thick) * lit;
+      else cloudCol = mix(SUN_COLOR * 1.1, vec3(0.5, 0.55, 0.66), thick) * mix(0.25, 1.0, lit)
+                    + SUN_COLOR * pow(max(dot(rd, uSun), 0.0), 8.0) * (1.0 - thick) * 0.6; // bright edges towards the Sun
+      cloudCol = mix(cloudCol, skyFrom(rd, up, alt), (1.0 - exp(-tC * 30.0)) * 0.85);
+      col = mix(col, cloudCol, cov * inside);
+    }
+    float within = 1.0 - smoothstep(0.0, CLOUD_ALT * 0.35, abs(alt - CLOUD_ALT));
+    col = mix(col, vec3(0.86, 0.89, 0.93) * mix(0.3, 1.0, smoothstep(-0.1, 0.2, dot(up, uSun))), within);
   }
 
   // atmosphere glow around the edge of the Earth, seen from space

@@ -1,7 +1,8 @@
 /**
  * The home page's space scene: a close-up of the Earth as the visitor scrolls (driven by
  * scripts/journey.ts). The Sun rises over its edge, swings round to light Arabia, and the camera
- * dives down through the atmosphere until it is flying in a blue sky. Drawn live with WebGL2 by
+ * dives down through the atmosphere and the clouds to the ground by the runway, looking up into a
+ * cloudy sky, where the jet comes in to land. Drawn live with WebGL2 by
  * one shader (space-shader.ts), so it stays sharp at every screen size and pixel density.
  *
  * Keeping it fast:
@@ -33,31 +34,33 @@ const SPIN_RATE = 1.5;
 const IDLE_FRAME = 33;
 
 // ---------- the story, as keyframes over the scroll (0 = top, 1 = end of the last chapter) ----------
-// Camera height above the ground, as log10 of Earth radii: from space down to about 19 km.
+// Camera height above the ground, as log10 of Earth radii: from space, down through the clouds
+// (about 2.5 km up) to the ground by the runway, about 16 m up.
 // x: Earth's centre across the screen, as a share of half the screen width; top: the highest point
-// of the Earth (the horizon, once close), as a share of half the screen height.
+// of the Earth (the horizon, once close), as a share of half the screen height. At the end the
+// horizon is below the bottom of the screen: the camera looks up into a cloudy sky.
 // One set for wide screens and one for tall ones, blended in between.
 const WIDE = {
-  x: [[0, 0.3], [0.33, 0.36], [0.62, 0.2], [0.85, 0.04], [1, 0]] as Keys,
-  top: [[0, -0.15], [0.33, 0.08], [0.62, 0.35], [0.85, 0.12], [1, -0.2]] as Keys,
-  height: [[0, 0.373], [0.33, 0.653], [0.62, 0.204], [0.85, -1.1], [1, -2.52]] as Keys,
+  x: [[0, 0.3], [0.25, 0.36], [0.47, 0.2], [0.62, 0.04], [0.74, 0], [1, 0]] as Keys,
+  top: [[0, -0.15], [0.25, 0.08], [0.47, 0.35], [0.62, 0.12], [0.74, -0.2], [0.84, -0.35], [0.92, -0.7], [1, -1.15]] as Keys,
+  height: [[0, 0.373], [0.25, 0.653], [0.47, 0.204], [0.62, -1.1], [0.74, -2.52], [0.84, -3.15], [0.92, -3.7], [1, -5.6]] as Keys,
 };
 const TALL = {
-  x: [[0, 0.06], [0.33, 0.06], [0.62, 0], [0.85, 0], [1, 0]] as Keys,
-  top: [[0, -0.185], [0.33, 0.02], [0.62, 0.15], [0.85, 0.05], [1, -0.25]] as Keys,
-  height: [[0, 0.41], [0.33, 0.618], [0.62, 0.25], [0.85, -1.1], [1, -2.52]] as Keys,
+  x: [[0, 0.06], [0.25, 0.06], [0.47, 0], [1, 0]] as Keys,
+  top: [[0, -0.185], [0.25, 0.02], [0.47, 0.15], [0.62, 0.05], [0.74, -0.25], [0.84, -0.4], [0.92, -0.7], [1, -1.1]] as Keys,
+  height: [[0, 0.41], [0.25, 0.618], [0.47, 0.25], [0.62, -1.1], [0.74, -2.52], [0.84, -3.15], [0.92, -3.7], [1, -5.6]] as Keys,
 };
-// The point under the camera moves from the Mediterranean night to Riyadh.
-const LON: Keys = [[0, 28], [0.33, 34], [0.62, 42], [1, 46.7]];
-const LAT: Keys = [[0, -14], [0.33, -2], [0.62, 14], [1, 24.7]];
-const ROLL: Keys = [[0, -8], [1, -18]];
+// The point under the camera moves from the Mediterranean night to Riyadh, where the jet lands.
+const LON: Keys = [[0, 28], [0.25, 34], [0.47, 42], [0.74, 46.7]];
+const LAT: Keys = [[0, -14], [0.25, -2], [0.47, 14], [0.74, 24.7]];
+const ROLL: Keys = [[0, -8], [0.74, -18]];
 // The Sun: first just behind the edge of the Earth (sunrise), measured in Earth's apparent radius,
 // then swinging round to light the face of the Earth, measured in degrees from straight behind it.
 // At the end it stands about 38° above the horizon, ahead and to the left, out of the picture.
-const SUN_EDGE: Keys = [[0, 0.993], [0.14, 1.1], [0.3, 2.2]];
-const SUN_ANGLE: Keys = [[0.28, 20], [0.45, 62], [0.6, 100], [0.8, 118], [1, 128]];
-const SUN_AROUND: Keys = [[0, 0], [0.2, -10], [0.4, -70], [0.6, -90], [1, -60]];
-const EXPOSURE: Keys = [[0, 1.15], [0.35, 1], [1, 1]];
+const SUN_EDGE: Keys = [[0, 0.993], [0.1, 1.1], [0.23, 2.2]];
+const SUN_ANGLE: Keys = [[0.21, 20], [0.34, 62], [0.45, 100], [0.6, 118], [0.74, 128]];
+const SUN_AROUND: Keys = [[0, 0], [0.15, -10], [0.3, -70], [0.45, -90], [0.74, -60]];
+const EXPOSURE: Keys = [[0, 1.15], [0.27, 1], [1, 1]];
 
 /** Smooth curve through keyframes (Hermite, with Catmull-Rom tangents; flat at both ends). */
 function track(keys: Keys, t: number): number {
@@ -131,7 +134,8 @@ function frameAt(t: number, aspect: number, spin = 0): Frame {
   const earthRot = facing(toCam, track(LON, t) - spin, track(LAT, t), track(ROLL, t));
 
   // the Sun, around the line from the camera through the Earth's centre
-  const phi = track(SUN_EDGE, Math.min(t, 0.3)) * alpha + (track(SUN_ANGLE, t) * DEG - track(SUN_EDGE, Math.min(t, 0.3)) * alpha) * smooth(0.28, 0.45, t);
+  const edge = track(SUN_EDGE, Math.min(t, 0.23)) * alpha;
+  const phi = edge + (track(SUN_ANGLE, t) * DEG - edge) * smooth(0.21, 0.34, t);
   const rightT = norm(cross(dirC, [0, 1, 0]));
   const upT = cross(rightT, dirC);
   const beta = track(SUN_AROUND, t) * DEG;
@@ -272,7 +276,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
       }
     }
     last = now;
-    const rate = spinning ? SPIN_RATE * (1 - smooth(0.62, 0.9, shown)) : 0;
+    const rate = spinning ? SPIN_RATE * (1 - smooth(0.47, 0.7, shown)) : 0;
     spin += rate * dt;
     if (moving) {
       const gap = target - shown;

@@ -4,8 +4,8 @@
  * its edge. Scrolling moves the scene (src/scripts/journey.ts and space-scene.ts): sunrise, the Sun
  * swinging round to light Arabia, then a dive through the atmosphere into a blue sky above the
  * clouds, where the jet comes in to land on the search box. The section stays
- * pinned meanwhile. At the end the picture stays still and slides up to fill the top half of the
- * screen, the site header fades back in over it, and the search box (the .journey-landing block
+ * pinned meanwhile, under the site header, which stays at the top of the screen throughout. At
+ * the end the picture stays still and slides up to fill the top half of the screen, and the search box (the .journey-landing block
  * that follows this section on the home page) rises into the lower half. From there the page
  * scrolls normally, picture and header together.
  *
@@ -24,7 +24,8 @@ const chapters = [
   { title: t('journey.c3t'), text: t('journey.c3') },
 ];
 ---
-<section class="journey" data-journey aria-labelledby="journey-title" style={`--chapters:${chapters.length}`}>
+<!-- --screens: scroll used by the story, in screen heights (the dive to the ground gets two of them) -->
+<section class="journey" data-journey aria-labelledby="journey-title" style="--screens:4">
   <!-- Choose the moving scene or the still banner before the first paint, so the layout never jumps (keep in step with scripts/journey.ts). -->
   <script is:inline>
     (function (s) {
