@@ -1,19 +1,19 @@
 /**
- * The home page's space scene: a close-up of the Earth with the Moon and the Sun moving around it
- * as the visitor scrolls (driven by scripts/journey.ts). Drawn live with WebGL2 by one shader
- * (space-shader.ts), so it stays sharp at every screen size and pixel density.
+ * The home page's space scene: a close-up of the Earth as the visitor scrolls (driven by
+ * scripts/journey.ts). The Sun rises over its edge, swings round to light Arabia, and the camera
+ * dives down through the atmosphere until it is flying in a blue sky. Drawn live with WebGL2 by
+ * one shader (space-shader.ts), so it stays sharp at every screen size and pixel density.
  *
  * Keeping it fast:
  * - it draws when the scroll position changes, easing towards it, and otherwise about 30 times a
  *   second for the Earth's slow spin; never while off screen or in a background tab;
  * - the drawing size follows the screen (pixel density capped at 2, about 8.3 million pixels at
  *   most) and steps down by itself if a device cannot keep up;
- * - textures load after the page has finished loading: a light 2K set first (about 0.8 MB), then
+ * - textures load after the page has finished loading: a light 2K set first (about 0.7 MB), then
  *   sharper maps only if the screen can show the difference and the device has the memory.
  *
  * Maps (public/space/v1/, made by tools/make-space-assets.py): Earth day, night lights and clouds
- * from Solar System Scope (CC BY 4.0, based on NASA data); Moon from NASA's Scientific
- * Visualization Studio (public domain).
+ * from Solar System Scope (CC BY 4.0, based on NASA data).
  */
 import { VERTEX, FRAGMENT } from './space-shader';
 
@@ -26,37 +26,37 @@ const ASSETS = '/space/v1/';
 const F = 1 / Math.tan(11 * DEG);
 const MAX_DPR = 2;
 const MAX_PIXELS = 3840 * 2160;
-const MOON_R = 0.273;   // Moon radius, Earth radii
-const MOON_ORBIT = 2.3; // shortened from the real 60 Earth radii, so both fit in the picture
-/** The Earth keeps turning, west to east, even while nobody scrolls: degrees per second (a turn in 4 minutes). */
+/** The Earth keeps turning, west to east, even while nobody scrolls: degrees per second (a turn in 4 minutes).
+ *  It slows to a stop as the camera comes down into the sky, so the ground below stays still. */
 const SPIN_RATE = 1.5;
 /** While only the spin moves the picture, draw at most this often (ms): it moves too slowly to need more. */
 const IDLE_FRAME = 33;
 
 // ---------- the story, as keyframes over the scroll (0 = top, 1 = end of the last chapter) ----------
-// Earth position: x and y as a share of half the screen width and height; r as a share of half
-// the shorter side. One set for wide screens and one for tall ones, blended in between.
+// Camera height above the ground, as log10 of Earth radii: from space down to about 19 km.
+// x: Earth's centre across the screen, as a share of half the screen width; top: the highest point
+// of the Earth (the horizon, once close), as a share of half the screen height.
+// One set for wide screens and one for tall ones, blended in between.
 const WIDE = {
-  x: [[0, 0.3], [0.33, 0.36], [0.66, 0.44], [1, 0.42]] as Keys,
-  y: [[0, -1.75], [0.33, -0.78], [0.66, -0.06], [1, 0]] as Keys,
-  r: [[0, 1.6], [0.33, 0.86], [0.66, 0.52], [1, 0.42]] as Keys,
+  x: [[0, 0.3], [0.33, 0.36], [0.62, 0.2], [0.85, 0.04], [1, 0]] as Keys,
+  top: [[0, -0.15], [0.33, 0.08], [0.62, 0.35], [0.85, 0.12], [1, -0.2]] as Keys,
+  height: [[0, 0.373], [0.33, 0.653], [0.62, 0.204], [0.85, -1.1], [1, -2.52]] as Keys,
 };
 const TALL = {
-  x: [[0, 0.06], [0.33, 0.06], [0.66, 0], [1, 0]] as Keys,
-  y: [[0, -0.88], [0.33, -0.45], [0.66, -0.08], [1, 0]] as Keys,
-  r: [[0, 1.5], [0.33, 1.02], [0.66, 0.8], [1, 0.72]] as Keys,
+  x: [[0, 0.06], [0.33, 0.06], [0.62, 0], [0.85, 0], [1, 0]] as Keys,
+  top: [[0, -0.185], [0.33, 0.02], [0.62, 0.15], [0.85, 0.05], [1, -0.25]] as Keys,
+  height: [[0, 0.41], [0.33, 0.618], [0.62, 0.25], [0.85, -1.1], [1, -2.52]] as Keys,
 };
-// Earth's turn: the point facing the camera moves from the Mediterranean night towards Arabia.
-const LON: Keys = [[0, 28], [0.33, 34], [0.66, 40], [1, 46]];
-const LAT: Keys = [[0, -14], [0.33, -2], [0.66, 12], [1, 20]];
+// The point under the camera moves from the Mediterranean night to Riyadh.
+const LON: Keys = [[0, 28], [0.33, 34], [0.62, 42], [1, 46.7]];
+const LAT: Keys = [[0, -14], [0.33, -2], [0.62, 14], [1, 24.7]];
 const ROLL: Keys = [[0, -8], [1, -18]];
 // The Sun: first just behind the edge of the Earth (sunrise), measured in Earth's apparent radius,
 // then swinging round to light the face of the Earth, measured in degrees from straight behind it.
+// At the end it stands about 38° above the horizon, ahead and to the left, out of the picture.
 const SUN_EDGE: Keys = [[0, 0.993], [0.14, 1.1], [0.3, 2.2]];
 const SUN_ANGLE: Keys = [[0.28, 20], [0.45, 62], [0.6, 100], [0.8, 118], [1, 128]];
 const SUN_AROUND: Keys = [[0, 0], [0.2, -10], [0.4, -70], [0.6, -90], [1, -60]];
-// The Moon: comes out from behind the Earth on the right, crosses in front of it, ends on the left.
-const MOON_PSI: Keys = [[0, 215], [0.3, 400], [0.5, 450], [0.72, 500], [1, 525]];
 const EXPOSURE: Keys = [[0, 1.15], [0.35, 1], [1, 1]];
 
 /** Smooth curve through keyframes (Hermite, with Catmull-Rom tangents; flat at both ends). */
@@ -80,7 +80,6 @@ const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[
 const scale = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
 const add = (...v: V3[]): V3 => v.reduce((s, x) => [s[0] + x[0], s[1] + x[1], s[2] + x[2]], [0, 0, 0] as V3);
 const norm = (a: V3): V3 => scale(a, 1 / (Math.hypot(a[0], a[1], a[2]) || 1));
-const angle = (a: V3, b: V3) => Math.acos(Math.min(1, Math.max(-1, dot(norm(a), norm(b)))));
 
 /** A body's surface point (longitude/latitude, degrees) in its own frame: y north, x at 0°, 90°E at -z. */
 const surface = (lon: number, lat: number): V3 => [Math.cos(lat * DEG) * Math.cos(lon * DEG), Math.sin(lat * DEG), -Math.cos(lat * DEG) * Math.sin(lon * DEG)];
@@ -111,7 +110,6 @@ function rotY(a: number): Float32Array {
 interface Frame {
   earth: V3; earthRot: Float32Array; cloudShift: number;
   sun: V3; sunVis: number; sunScreen: V3;
-  moon: V3; moonRot: Float32Array;
   starRot: Float32Array; exposure: number;
 }
 
@@ -120,11 +118,15 @@ function frameAt(t: number, aspect: number, spin = 0): Frame {
   const halfW = Math.max(aspect, 1), halfH = Math.max(1 / aspect, 1);
   const wide = smooth(0.8, 1.25, aspect);
   const mix = (a: Keys, b: Keys) => track(b, t) + (track(a, t) - track(b, t)) * wide;
-  const x = mix(WIDE.x, TALL.x) * halfW, y = mix(WIDE.y, TALL.y) * halfH, r = mix(WIDE.r, TALL.r);
+  const x = mix(WIDE.x, TALL.x) * halfW, top = mix(WIDE.top, TALL.top) * halfH;
+  const height = 10 ** mix(WIDE.height, TALL.height);
 
-  const dirC = norm([x, y, -F]);
-  const alpha = Math.atan(r / F);          // Earth's apparent radius, radians
-  const earth = scale(dirC, 1 / Math.sin(alpha));
+  // Earth's centre lies its apparent radius below the line of sight to its top (the horizon)
+  const alpha = Math.asin(1 / (1 + height)); // Earth's apparent radius, radians
+  const across = Math.atan(x / F);
+  const elevation = Math.atan(top / F) - alpha;
+  const dirC: V3 = [Math.sin(across) * Math.cos(elevation), Math.sin(elevation), -Math.cos(across) * Math.cos(elevation)];
+  const earth = scale(dirC, 1 + height);
   const toCam = scale(dirC, -1);
   const earthRot = facing(toCam, track(LON, t) - spin, track(LAT, t), track(ROLL, t));
 
@@ -136,20 +138,9 @@ function frameAt(t: number, aspect: number, spin = 0): Frame {
   const side = add(scale(upT, Math.cos(beta)), scale(rightT, Math.sin(beta)));
   const sun = norm(add(scale(dirC, Math.cos(phi)), scale(side, Math.sin(phi))));
 
-  // the Moon, on a slightly tilted orbit; its near side always faces the Earth
-  const psi = track(MOON_PSI, t) * DEG;
-  const across: V3 = norm(cross([0, 1, 0], toCam));
-  const tilt = 12 * DEG;
-  const out = norm(add(scale(toCam, Math.cos(tilt)), scale(cross(toCam, across), Math.sin(tilt))));
-  const moon = add(earth, scale(across, MOON_ORBIT * Math.cos(psi)), scale(out, MOON_ORBIT * Math.sin(psi)));
-  const toEarth = add(earth, scale(moon, -1));
-  const moonRot = facing(toEarth, 0, 0, 0);
-
-  // how much of the Sun's disc shows past the Earth (with its atmosphere) and the Moon
+  // how much of the Sun's disc shows past the Earth (with its atmosphere)
   const R_SUN = 0.0095;
-  let sunVis = smooth(alpha * 1.004 - R_SUN, alpha * 1.004 + R_SUN, phi);
-  const moonAlpha = Math.asin(Math.min(1, MOON_R / Math.hypot(...moon)));
-  sunVis *= smooth(moonAlpha - R_SUN, moonAlpha + R_SUN, angle(sun, moon));
+  const sunVis = smooth(alpha * 1.004 - R_SUN, alpha * 1.004 + R_SUN, phi);
   // where the Sun is on screen, for the lens ghosts
   let sunScreen: V3 = [0, 0, 0];
   if (sun[2] < 0) {
@@ -159,16 +150,16 @@ function frameAt(t: number, aspect: number, spin = 0): Frame {
   }
 
   return {
-    earth, earthRot, cloudShift: -0.012 * t - spin * 0.00004, sun, sunVis, sunScreen, moon, moonRot,
+    earth, earthRot, cloudShift: -0.012 * t - spin * 0.00004, sun, sunVis, sunScreen,
     starRot: rotY(t * 14 * DEG), exposure: track(EXPOSURE, t),
   };
 }
 
 // ---------- textures ----------
-type MapName = 'day' | 'night' | 'clouds' | 'moon';
+type MapName = 'day' | 'night' | 'clouds';
 /** Sizes available for each map, in thousands of pixels across (see tools/make-space-assets.py). */
-const SIZES: Record<MapName, number[]> = { day: [2, 4, 8], night: [2, 4], clouds: [2, 4], moon: [1, 2] };
-const FILE: Record<MapName, string> = { day: 'earth-day', night: 'earth-night', clouds: 'earth-clouds', moon: 'moon' };
+const SIZES: Record<MapName, number[]> = { day: [2, 4, 8], night: [2, 4], clouds: [2, 4] };
+const FILE: Record<MapName, string> = { day: 'earth-day', night: 'earth-night', clouds: 'earth-clouds' };
 
 export interface SpaceOptions {
   /** Called once, when the first frame is on the canvas. */
@@ -196,12 +187,12 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
   const u = (name: string) => gl.getUniformLocation(prog, name);
   const U = {
     res: u('uRes'), halfMin: u('uHalfMin'), f: u('uF'), earth: u('uEarth'), earthRot: u('uEarthRot'), cloudShift: u('uCloudShift'),
-    sun: u('uSun'), sunVis: u('uSunVis'), sunScreen: u('uSunScreen'), moon: u('uMoon'), moonRot: u('uMoonRot'), moonR: u('uMoonR'),
+    sun: u('uSun'), sunVis: u('uSunVis'), sunScreen: u('uSunScreen'),
     starRot: u('uStarRot'), exposure: u('uExposure'),
   };
-  const units: Record<MapName, number> = { day: 0, night: 1, clouds: 2, moon: 3 };
-  gl.uniform1i(u('uDay'), 0); gl.uniform1i(u('uNight'), 1); gl.uniform1i(u('uClouds'), 2); gl.uniform1i(u('uMoonTex'), 3);
-  gl.uniform1f(U.f, F); gl.uniform1f(U.moonR, MOON_R);
+  const units: Record<MapName, number> = { day: 0, night: 1, clouds: 2 };
+  gl.uniform1i(u('uDay'), 0); gl.uniform1i(u('uNight'), 1); gl.uniform1i(u('uClouds'), 2);
+  gl.uniform1f(U.f, F);
   const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
   const maxAniso = aniso ? Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number) : 0;
   const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
@@ -212,7 +203,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     gl.activeTexture(gl.TEXTURE0 + units[name]);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    const colour = name === 'day' || name === 'moon';
+    const colour = name === 'day';
     if (colour) gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
     else gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, img);
     img.close();
@@ -261,8 +252,6 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     gl.uniform3fv(U.sun, fr.sun);
     gl.uniform1f(U.sunVis, fr.sunVis);
     gl.uniform3fv(U.sunScreen, fr.sunScreen);
-    gl.uniform3fv(U.moon, fr.moon);
-    gl.uniformMatrix3fv(U.moonRot, false, fr.moonRot);
     gl.uniformMatrix3fv(U.starRot, false, fr.starRot);
     gl.uniform1f(U.exposure, fr.exposure);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -283,14 +272,16 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
       }
     }
     last = now;
-    if (spinning) spin += SPIN_RATE * dt;
+    const rate = spinning ? SPIN_RATE * (1 - smooth(0.62, 0.9, shown)) : 0;
+    spin += rate * dt;
     if (moving) {
       const gap = target - shown;
       shown = Math.abs(gap) < 1e-4 ? target : shown + gap * (1 - Math.exp(-dt / 0.12));
     }
     // only the slow spin is moving: about 30 frames a second is plenty
-    if (moving || now - lastDraw >= IDLE_FRAME) { draw(); lastDraw = now; }
-    if (spinning || shown !== target) raf = requestAnimationFrame(tick);
+    if (moving || (rate > 0 && now - lastDraw >= IDLE_FRAME)) { draw(); lastDraw = now; }
+    // keep going while something moves; down in the sky the picture is still, so drawing stops
+    if (rate > 0 || shown !== target) raf = requestAnimationFrame(tick);
     else last = 0;
   };
   const kick = () => { if (!raf && ready && visible) raf = requestAnimationFrame(tick); };
@@ -310,7 +301,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     const halfMin = (Math.min(r.width, r.height) / 2) * Math.min(devicePixelRatio || 1, MAX_DPR);
     const earthPx = halfMin * 1.6;
     // circumference in screen pixels; the clouds and night lights are soft, so they need less
-    const need = 2 * Math.PI * earthPx * (name === 'moon' ? 0.28 : name === 'day' ? 1 : 0.6);
+    const need = 2 * Math.PI * earthPx * (name === 'day' ? 1 : 0.6);
     let pick = sizes[0];
     for (const k of sizes) if (k * 1024 <= need * 1.6) pick = k;
     if (pick >= 8 && memory < 8) pick = 4;
@@ -318,7 +309,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
   };
 
   const idle = (fn: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 100));
-  const first: MapName[] = ['day', 'night', 'clouds', 'moon'];
+  const first: MapName[] = ['day', 'night', 'clouds'];
   const sharp = (async () => {
     const base = await Promise.all(first.map((n) => fetchMap(n, opts.best ? wanted(n) : SIZES[n][0])));
     base.forEach((img, i) => upload(first[i], img, opts.best ? wanted(first[i]) : SIZES[first[i]][0]));

@@ -1,10 +1,11 @@
 /**
  * Shaders for the home page's space scene (space-scene.ts). One full-screen triangle; every pixel
- * casts a ray from the camera and finds the Earth, the Moon or the sky analytically, so the
- * picture is sharp at any screen size and nothing is pre-rendered.
+ * casts a ray from the camera and finds the Earth or the sky analytically, so the picture is sharp
+ * at any screen size and nothing is pre-rendered.
  *
- * View space: camera at the origin looking down -z, y up. Earth radius 1. Lighting is computed in
- * linear light, then tone-mapped and encoded for the screen.
+ * View space: camera at the origin looking down -z, y up. Earth radius 1. The camera can come
+ * down into the atmosphere: then the sky turns blue and the ground fades into haze. Lighting is
+ * computed in linear light, then tone-mapped and encoded for the screen.
  */
 
 export const VERTEX = /* glsl */ `#version 300 es
@@ -26,27 +27,37 @@ uniform float uCloudShift;
 uniform vec3 uSun;        // unit direction towards the Sun
 uniform float uSunVis;    // how much of the Sun's disc is not hidden (0..1)
 uniform vec3 uSunScreen;  // Sun position on screen (x, y in shorter-side units) and how much it is on screen
-uniform vec3 uMoon;       // Moon centre
-uniform mat3 uMoonRot;
-uniform float uMoonR;
 uniform mat3 uStarRot;
 uniform float uExposure;
 
 uniform sampler2D uDay;    // sRGB colour
 uniform sampler2D uNight;  // city lights, red channel
 uniform sampler2D uClouds; // cloud cover, red channel
-uniform sampler2D uMoonTex;
 
 out vec4 outColor;
 
 const float PI = 3.14159265359;
-const float ATMOS = 0.035;            // atmosphere height, Earth radii
+const float ATMOS = 0.035;            // atmosphere height, Earth radii (drawn thicker than the real one)
 const vec3 SUN_COLOR = vec3(1.0, 0.95, 0.88);
 const vec3 SKY_BLUE = vec3(0.30, 0.55, 1.0);
 const vec3 SUNSET = vec3(1.0, 0.45, 0.16);
+const vec3 ZENITH = vec3(0.02, 0.11, 0.56);
+const vec3 HORIZON = vec3(0.5, 0.72, 1.0);
 
 float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec2 hash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
+
+// value noise and a few octaves of it, for the clouds seen from close by
+float vnoise(vec2 x) {
+  vec2 i = floor(x), f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 x) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 5; i++) { s += a * vnoise(x); x = x * 2.03 + vec2(17.1, 3.7); a *= 0.5; }
+  return s;
+}
 
 // nearest hit distance of a ray with a sphere, or -1
 float hitSphere(vec3 ro, vec3 rd, vec3 c, float r) {
@@ -58,7 +69,7 @@ float hitSphere(vec3 ro, vec3 rd, vec3 c, float r) {
   return t > 0.0 ? t : -1.0;
 }
 
-// longitude/latitude texture coordinates of a unit vector in a body's own frame
+// longitude/latitude texture coordinates of a unit vector in the Earth's own frame
 vec2 lonLat(vec3 n) {
   float lon = atan(-n.z, n.x);
   float lat = asin(clamp(n.y, -1.0, 1.0));
@@ -100,6 +111,18 @@ vec3 stars(vec3 rd, float pixelAngle) {
   return tint * bright * core;
 }
 
+// the sky seen from inside the atmosphere: deep blue overhead, pale at the horizon, bright round the Sun
+vec3 skyFrom(vec3 rd, vec3 up, float alt) {
+  float dip = sqrt(max(2.0 * alt, 0.0));               // how far below level the horizon lies
+  float e = max(dot(rd, up) + dip, 0.0);
+  vec3 c = mix(HORIZON, ZENITH, 1.0 - exp(-e * 7.0));
+  float mu = max(dot(rd, uSun), 0.0);
+  c += vec3(1.0, 0.86, 0.62) * (pow(mu, 6.0) * 0.35 + pow(mu, 60.0) * 0.6);
+  float sunUp = dot(up, uSun);
+  c = mix(c, c * vec3(1.0, 0.7, 0.5), (1.0 - smoothstep(0.0, 0.3, sunUp)) * exp(-e * 6.0)); // warmer when the Sun is low
+  return c * mix(0.02, 1.0, smoothstep(-0.12, 0.2, sunUp));
+}
+
 vec3 sunGlow(vec3 rd, float sunVis) {
   float c = clamp(dot(rd, uSun), -1.0, 1.0);
   float ang = acos(c);
@@ -118,39 +141,23 @@ void main() {
   vec3 ro = vec3(0.0);
   float pixelAngle = 1.0 / (uHalfMin * uF);
 
-  float tE = hitSphere(ro, rd, uEarth, 1.0);
-  float tM = hitSphere(ro, rd, uMoon, uMoonR);
+  // how far into the atmosphere the camera has come down (0 in space, 1 near the ground)
+  float alt = length(uEarth) - 1.0;
+  float inside = 1.0 - smoothstep(ATMOS * 0.3, ATMOS * 2.6, alt);
+  vec3 up = -normalize(uEarth);
 
-  // texture coordinates for every pixel (also where a body is missed), so derivatives are valid
+  float tE = hitSphere(ro, rd, uEarth, 1.0);
+
+  // texture coordinates for every pixel (also where the Earth is missed), so derivatives are valid
   float tca = dot(uEarth, rd);
   vec3 nE = normalize(tE > 0.0 ? rd * tE - uEarth : rd * tca - uEarth);
   vec2 uvE = lonLat(uEarthRot * nE);
   Grad gE = gradOf(uvE);
   vec2 uvC = vec2(uvE.x + uCloudShift, uvE.y);
-  float tcm = dot(uMoon, rd);
-  vec3 nM = normalize(tM > 0.0 ? rd * tM - uMoon : rd * tcm - uMoon);
-  vec2 uvM = lonLat(uMoonRot * nM);
-  Grad gM = gradOf(uvM);
 
   vec3 col = vec3(0.0);
-  bool moonFirst = tM > 0.0 && (tE < 0.0 || tM < tE);
 
-  if (moonFirst) {
-    vec3 n = nM;
-    vec3 alb = textureGrad(uMoonTex, uvM, gM.dx, gM.dy).rgb;
-    float ndl = dot(n, uSun);
-    float ndv = max(dot(n, -rd), 0.0);
-    // Lommel-Seeliger: the Moon looks flat and bright near full
-    float ls = ndl > 0.0 ? 2.0 * ndl / (ndl + ndv + 1e-3) : 0.0;
-    // the Earth's shadow on the Moon (reddish in the middle)
-    vec3 pm = rd * tM;
-    vec3 toE = uEarth - pm;
-    float along = dot(toE, uSun);
-    float dLine = length(toE - uSun * along);
-    float inShadow = along > 0.0 ? 1.0 - smoothstep(0.85, 1.15, dLine) : 0.0;
-    vec3 light = mix(vec3(1.0), vec3(0.35, 0.08, 0.03) * 0.25, inShadow);
-    col = alb * SUN_COLOR * ls * light * 1.05 + alb * vec3(0.55, 0.7, 1.0) * 0.045; // earthshine: the night side is lit faintly by the Earth
-  } else if (tE > 0.0) {
+  if (tE > 0.0) {
     vec3 n = nE;
     vec3 day = textureGrad(uDay, uvE, gE.dx, gE.dy).rgb;
     float night = textureGrad(uNight, uvE, gE.dx, gE.dy).r;
@@ -158,17 +165,9 @@ void main() {
     float ndl = dot(n, uSun);
     float ndv = max(dot(n, -rd), 0.0);
 
-    // shadow of the Moon on the Earth (an eclipse, when they line up)
-    vec3 pe = rd * tE;
-    vec3 toM = uMoon - pe;
-    float alongM = dot(toM, uSun);
-    float dM = length(toM - uSun * alongM);
-    float moonShadow = alongM > 0.0 ? 1.0 - smoothstep(uMoonR * 0.55, uMoonR * 1.6, dM) * 1.0 : 0.0;
-    float sun = 1.0 - 0.92 * moonShadow;
-
     float wrap = clamp((ndl + 0.04) / 1.04, 0.0, 1.0);
     float terminator = smoothstep(-0.12, 0.16, ndl);
-    vec3 sunLight = mix(mix(SUN_COLOR, SUNSET, 0.55), SUN_COLOR, smoothstep(0.0, 0.2, ndl)) * sun;
+    vec3 sunLight = mix(mix(SUN_COLOR, SUNSET, 0.55), SUN_COLOR, smoothstep(0.0, 0.2, ndl));
 
     // oceans: blue-dominant, darker pixels of the day map
     float ocean = clamp((day.b - max(day.r, day.g)) * 6.0, 0.0, 1.0) * (1.0 - smoothstep(0.08, 0.3, dot(day, vec3(0.3, 0.6, 0.1))));
@@ -176,7 +175,7 @@ void main() {
     float spec = (pow(max(dot(n, h), 0.0), 140.0) * 1.8 + pow(max(dot(n, h), 0.0), 14.0) * 0.03) * ocean * terminator;
 
     vec3 ground = day * sunLight * wrap * terminator * (1.0 - 0.45 * cloud);
-    ground += SUN_COLOR * spec * (1.0 - cloud) * sun;
+    ground += SUN_COLOR * spec * (1.0 - cloud);
     vec3 cloudCol = vec3(1.0) * sunLight * (wrap * 1.05) * terminator;
     vec3 surf = mix(ground, cloudCol, cloud * 0.92);
 
@@ -187,17 +186,31 @@ void main() {
     // atmosphere seen from above: blue haze towards the edge, warm along the terminator
     float fres = pow(1.0 - ndv, 2.6);
     float dayside = smoothstep(-0.25, 0.25, ndl);
-    vec3 haze = mix(SUNSET * 0.9, SKY_BLUE, smoothstep(-0.05, 0.35, ndl)) * dayside * sun;
-    surf = mix(surf, haze, fres * 0.75 * dayside) + haze * fres * 0.35;
-    // a thin glow along the terminator
+    vec3 haze = mix(SUNSET * 0.9, SKY_BLUE, smoothstep(-0.05, 0.35, ndl)) * dayside;
+    surf = mix(surf, haze, fres * 0.75 * dayside * (1.0 - inside)) + haze * fres * 0.35 * (1.0 - inside);
     surf += SUNSET * exp(-abs(ndl) * 40.0) * 0.012 * (1.0 - cloud * 0.5);
+
+    // close to the ground: a deck of small clouds below, too fine for the cloud map
+    if (inside > 0.01) {
+      vec3 right = normalize(vec3(1.0, 0.0, 0.0) - up * up.x);
+      vec2 q = vec2(dot(n, right), dot(n, cross(right, up))) * 240.0;
+      float w = 0.08 + tE * 2.5;                       // softer far away, where it would shimmer
+      float puff = fbm(q);
+      float cov = smoothstep(0.5 - w, 0.62 + w * 0.5, puff) * inside;
+      vec3 deck = mix(vec3(0.62, 0.7, 0.85), SUN_COLOR * 1.15, smoothstep(0.52, 0.8, puff)) * smoothstep(-0.05, 0.3, ndl);
+      surf = mix(surf, deck, cov * 0.92);
+    }
+    // seen from inside the atmosphere, the ground fades into the sky towards the horizon
+    float fog = inside * (1.0 - exp(-tE * 16.0));
+    surf = mix(surf, skyFrom(normalize(rd + up * 0.02), up, alt) * 0.95, fog);
     col = surf;
   } else {
-    col = stars(rd, pixelAngle);
+    col = stars(rd, pixelAngle) * (1.0 - inside);
+    if (inside > 0.0) col = mix(col, skyFrom(rd, up, alt), inside);
   }
 
-  // atmosphere glow around the limb (rays that pass just above the surface)
-  if (tca > 0.0) {
+  // atmosphere glow around the edge of the Earth, seen from space
+  if (tca > 0.0 && inside < 1.0) {
     vec3 q = rd * tca;
     float b = length(q - uEarth);
     if (b > 0.985 && b < 1.0 + ATMOS * 3.0) {
@@ -210,17 +223,15 @@ void main() {
       vec3 rim = mix(SUNSET, SKY_BLUE, smoothstep(-0.1, 0.35, nl)) * lit * 0.9
                + mix(SUNSET, vec3(1.0, 0.8, 0.55), 0.4) * forward * 3.5 * uSunVis
                + SUNSET * exp(-abs(nl) * 9.0) * 0.35;
-      bool behind = moonFirst && tM < tca;
-      if (!behind) col += rim * dens;
+      col += rim * dens * (1.0 - inside);
     }
   }
 
-  // the Sun: its disc only where nothing is in front, its glare over everything
-  bool open = tE < 0.0 && tM < 0.0;
-  if (open) col += sunGlow(rd, uSunVis);
+  // the Sun: its disc only where the Earth is not in front, its glare over everything
+  if (tE < 0.0) col += sunGlow(rd, uSunVis) * mix(1.0, 0.35, inside);
   else {
     float ang = acos(clamp(dot(rd, uSun), -1.0, 1.0));
-    col += SUN_COLOR * (exp(-ang * 55.0) * 1.6 + exp(-ang * 11.0) * 0.3) * uSunVis;
+    col += SUN_COLOR * (exp(-ang * 55.0) * 1.6 + exp(-ang * 11.0) * 0.3) * uSunVis * (1.0 - inside);
   }
 
   // lens ghosts on the line from the Sun through the centre of the picture

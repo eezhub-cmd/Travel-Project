@@ -1,10 +1,10 @@
 /**
  * Home page opening (components/Journey.astro). While the section is pinned, the scroll position
- * moves the space scene (scripts/space-scene.ts): sunrise over the edge of the Earth, the Moon
- * crossing in front of it, then the Sun swinging round to light Arabia. After the last chapter
+ * moves the space scene (scripts/space-scene.ts): sunrise over the edge of the Earth, the Sun
+ * swinging round to light Arabia, then a dive down into the blue sky. After the last chapter
  * comes the landing: the picture stays still and slides up to fill the top half, the site header
  * (moved into the pinned view) fades back in, and the search box, which follows the section,
- * rises into the lower half, with the jet coming up over it. Then the pin lets go and the page
+ * rises into the lower half while the jet comes down out of the sky to land on it. Then the pin lets go and the page
  * scrolls normally.
  *
  * - the scene starts only after the page's load event, so the still image (the LCP element) and
@@ -33,7 +33,7 @@ export function initJourney(root: HTMLElement): void {
   const caps = [...root.querySelectorAll<HTMLElement>('[data-cap]')];
   const hint = root.querySelector<HTMLElement>('.journey-hint');
   const bar = root.querySelector<HTMLElement>('.journey-progress span');
-  // the block after the section: the search box, with the jet that rises over it (--jet in global.css)
+  // the block after the section: the search box, with the jet that lands on it (--jet in global.css)
   let landing: HTMLElement | null = null;
   for (let el = root.nextElementSibling; el && !landing; el = el.nextElementSibling) if (el instanceof HTMLElement && el.classList.contains('journey-landing')) landing = el;
   // The site header lives in the pinned view, so it can fade out for the story and come back over the frozen picture.
@@ -70,7 +70,9 @@ export function initJourney(root: HTMLElement): void {
     root.classList.toggle('landed', land > 0);
     stage.style.transform = land > 0 ? `translate3d(0, ${(-SLIDE * pin.offsetHeight * land).toFixed(1)}px, 0)` : '';
     if (bar) bar.style.transform = `scaleX(${story})`;
-    // the jet comes up with the search box and freezes in place once the box has arrived
+    // the dark veil that keeps the text readable over space lifts as the camera comes down into the blue sky
+    root.style.setProperty('--veil', (1 - 0.8 * Math.min(1, Math.max(0, (story - 0.86) / 0.12))).toFixed(3));
+      // the jet comes in to land as the search box arrives and stays put once it has touched down
     jetTarget = Math.min(1, Math.max(0, (land - 0.3) / 0.65));
     if (landing && !jetRaf && jet !== jetTarget) { jetLast = 0; jetRaf = requestAnimationFrame(easeJet); }
   };
