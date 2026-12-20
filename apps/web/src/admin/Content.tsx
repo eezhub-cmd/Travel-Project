@@ -157,7 +157,7 @@ export default function Content({ user }: { user: User }) {
       <header class="ph"><h1>Content</h1>
         {manager && <div class="row"><button class="b ghost" disabled={rebuild.busy} onClick={() => rebuild.run(async () => { const r = await post('/settings/rebuild-site'); setSaved(r.ok ? 'Site rebuild started. Pre-rendered pages update in a few minutes.' : `Deploy hook answered ${r.status}`); })}>Rebuild site</button></div>}
       </header>
-      <p class="muted">The public site is pre-rendered for speed and SEO, so saved content goes live after <strong>Rebuild site</strong> (this needs a Cloudflare Pages deploy hook, set in Settings). Prices on deals and route pages refresh in the browser from cached partner data.</p>
+      <p class="muted">The public site is pre-rendered for speed and SEO, so saved content goes live after <strong>Rebuild site</strong> (on Cloudflare this needs a Pages deploy hook, set in Settings; a self-hosted server rebuilds by itself). Prices on deals and route pages refresh in the browser from cached partner data.</p>
       <ErrorBox error={rebuild.error} />
       <div class="tabs-a" role="tablist">
         {KEYS.map((k) => <button role="tab" aria-selected={key === k} class={key === k ? 'on' : ''} onClick={() => { if (!dirty || confirm('Discard unsaved changes?')) setKey(k); }}>{LABELS[k]}</button>)}

@@ -1,0 +1,7 @@
+# This server's own Caddy answers on ports 80 and 443 and gets the HTTPS certificate.
+services:
+  web:
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"

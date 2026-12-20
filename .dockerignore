@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+**/.astro
+**/.wrangler
+**/*.sqlite
+**/*.sqlite-*
+**/.dev.vars
+**/.env
+**/.env.*
+.git
+deploy/server/backups

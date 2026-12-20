@@ -122,7 +122,9 @@ Phones and tablets held upright get their own portrait film, from a 15-second vi
 
 ## Deployment
 
-The test server is already running; see [Test server (staging)](#test-server-staging). The steps below set up production.
+There are two ways to run it:
+- **Your own server:** see [deploy/server/README.md](deploy/server/README.md). It runs on one Linux server with Docker, like the one behind labayak.com. `./setup.sh <domain>` then `./deploy.sh`, and Caddy handles HTTPS. It can also sit behind a reverse proxy that is already on the server.
+- **Cloudflare:** the steps below. The test server already runs this way; see [Test server (staging)](#test-server-staging).
 
 ### 1. Backend: Cloudflare Worker + D1
 
