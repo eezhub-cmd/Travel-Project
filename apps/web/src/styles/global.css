@@ -325,4 +325,50 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .journey.is-live ~ .journey-landing { margin-top: -50vh; margin-top: -50svh; }
 .journey.is-live ~ .journey-landing .search-wrap { margin-top: -64px; }
 /* Screens held upright play the portrait film (m); caption titles follow the film shown */
+/* ---------- home: the jet over the search box, and the search box as a runway ---------- */
+/* --jet goes 0 → 1 while the search box arrives (scripts/journey.ts); it stays at 1 without the moving opening */
+.journey-landing { --jet: 1; }
+.journey.is-live ~ .journey-landing { --jet: 0; }
+.landing-jet { position: absolute; z-index: 0; left: max(.25rem, 1.5%); bottom: calc(100% - 4px); width: min(72vw, 520px); pointer-events: none;
+  transform-origin: 50% 100%;
+  /* from below the screen and behind the runway, small and far away, to its place over the runway at full size: coming out of the screen */
+  transform: translate3d(0, calc((1 - var(--jet)) * 26vh), 0) scale(calc(.3 + .7 * var(--jet))) rotate(calc((1 - var(--jet)) * -8deg));
+  opacity: min(1, calc(var(--jet) * 3)); }
+.journey.is-live ~ .journey-landing .landing-jet { will-change: transform, opacity; }
+/* still banner (reduced motion, Data Saver, no JavaScript): the title is on the left, so the jet waits on the right, smaller */
+.journey:not(.is-live) ~ .journey-landing .landing-jet { left: auto; right: max(.25rem, 2%); width: min(44vw, 380px); }
+.landing-jet img { display: block; width: 100%; height: auto; filter: drop-shadow(0 22px 18px rgba(0,0,0,.45)); }
+
+.journey-landing .search-card { position: relative; z-index: 1; color: #ece8df; border-radius: 18px; padding: 1.75rem 1.6rem 1.6rem;
+  box-shadow: 0 34px 60px -28px rgba(0,0,0,.65), inset 0 0 0 1px rgba(255,255,255,.06);
+  background:
+    /* centre line */
+    linear-gradient(90deg, rgba(246,243,236,.82) 0 44px, transparent 44px 84px) 0 50% / 84px 4px repeat-x,
+    /* asphalt grain */
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #2d3139 0%, #23262d 55%, #1c1f25 100%); }
+@supports (backdrop-filter: blur(8px)) { .journey-landing .search-card { backdrop-filter: none; } }
+/* side stripes with the edge lights along them */
+.journey-landing .search-card::before { content: ""; position: absolute; inset: 0 10px; pointer-events: none; border-radius: inherit;
+  background:
+    radial-gradient(circle, #fff4d2 0 1.5px, rgba(255,206,110,.5) 2.5px, transparent 5px) 0 0 / 40px 10px repeat-x,
+    radial-gradient(circle, #fff4d2 0 1.5px, rgba(255,206,110,.5) 2.5px, transparent 5px) 0 100% / 40px 10px repeat-x,
+    linear-gradient(rgba(246,243,236,.88), rgba(246,243,236,.88)) 0 11px / 100% 3px no-repeat,
+    linear-gradient(rgba(246,243,236,.88), rgba(246,243,236,.88)) 0 calc(100% - 11px) / 100% 3px no-repeat; }
+/* threshold markings at both ends */
+.journey-landing .search-card::after { content: ""; position: absolute; inset: 22px 0; pointer-events: none;
+  background:
+    repeating-linear-gradient(180deg, rgba(246,243,236,.85) 0 5px, transparent 5px 12px) 6px 0 / 10px 100% no-repeat,
+    repeating-linear-gradient(180deg, rgba(246,243,236,.85) 0 5px, transparent 5px 12px) calc(100% - 6px) 0 / 10px 100% no-repeat; }
+.journey-landing .search-card > * { position: relative; z-index: 1; }
+.journey-landing .tabs button { color: rgba(236,232,223,.78); }
+.journey-landing .tabs button[aria-selected="true"], .journey-landing .chip[aria-pressed="true"], .journey-landing .chip.on { background: var(--gold); border-color: var(--gold); color: var(--night); }
+.journey-landing .field, .journey-landing .chip, .journey-landing .popover { color: var(--ink); }
+.journey-landing .check, .journey-landing .powered { color: rgba(236,232,223,.8); }
+.journey-landing .powered strong { color: var(--amber); }
+.journey-landing .link-btn { color: var(--amber); }
+@media (min-width: 760px) {
+  .journey-landing .search-card { padding: 1.9rem 2.4rem 1.75rem; }
+  .journey-landing .search-card::after { background-size: 16px 100%, 16px 100%; background-position: 10px 0, calc(100% - 10px) 0; }
+}
 @media (prefers-reduced-motion: reduce) { .journey-hint span { animation: none; } }

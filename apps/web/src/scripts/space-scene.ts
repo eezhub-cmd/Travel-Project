@@ -4,7 +4,8 @@
  * (space-shader.ts), so it stays sharp at every screen size and pixel density.
  *
  * Keeping it fast:
- * - it draws only when the scroll position changes, easing towards it, and never while off screen;
+ * - it draws when the scroll position changes, easing towards it, and otherwise about 30 times a
+ *   second for the Earth's slow spin; never while off screen or in a background tab;
  * - the drawing size follows the screen (pixel density capped at 2, about 8.3 million pixels at
  *   most) and steps down by itself if a device cannot keep up;
  * - textures load after the page has finished loading: a light 2K set first (about 0.8 MB), then
@@ -27,6 +28,10 @@ const MAX_DPR = 2;
 const MAX_PIXELS = 3840 * 2160;
 const MOON_R = 0.273;   // Moon radius, Earth radii
 const MOON_ORBIT = 2.3; // shortened from the real 60 Earth radii, so both fit in the picture
+/** The Earth keeps turning, west to east, even while nobody scrolls: degrees per second (a turn in 4 minutes). */
+const SPIN_RATE = 1.5;
+/** While only the spin moves the picture, draw at most this often (ms): it moves too slowly to need more. */
+const IDLE_FRAME = 33;
 
 // ---------- the story, as keyframes over the scroll (0 = top, 1 = end of the last chapter) ----------
 // Earth position: x and y as a share of half the screen width and height; r as a share of half
@@ -111,7 +116,7 @@ interface Frame {
 }
 
 /** Everything the shader needs for scroll position t on a screen of aspect ratio w/h. */
-function frameAt(t: number, aspect: number): Frame {
+function frameAt(t: number, aspect: number, spin = 0): Frame {
   const halfW = Math.max(aspect, 1), halfH = Math.max(1 / aspect, 1);
   const wide = smooth(0.8, 1.25, aspect);
   const mix = (a: Keys, b: Keys) => track(b, t) + (track(a, t) - track(b, t)) * wide;
@@ -121,7 +126,7 @@ function frameAt(t: number, aspect: number): Frame {
   const alpha = Math.atan(r / F);          // Earth's apparent radius, radians
   const earth = scale(dirC, 1 / Math.sin(alpha));
   const toCam = scale(dirC, -1);
-  const earthRot = facing(toCam, track(LON, t), track(LAT, t), track(ROLL, t));
+  const earthRot = facing(toCam, track(LON, t) - spin, track(LAT, t), track(ROLL, t));
 
   // the Sun, around the line from the camera through the Earth's centre
   const phi = track(SUN_EDGE, Math.min(t, 0.3)) * alpha + (track(SUN_ANGLE, t) * DEG - track(SUN_EDGE, Math.min(t, 0.3)) * alpha) * smooth(0.28, 0.45, t);
@@ -154,7 +159,7 @@ function frameAt(t: number, aspect: number): Frame {
   }
 
   return {
-    earth, earthRot, cloudShift: -0.012 * t, sun, sunVis, sunScreen, moon, moonRot,
+    earth, earthRot, cloudShift: -0.012 * t - spin * 0.00004, sun, sunVis, sunScreen, moon, moonRot,
     starRot: rotY(t * 14 * DEG), exposure: track(EXPOSURE, t),
   };
 }
@@ -226,7 +231,9 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
   };
 
   // ---------- drawing ----------
-  let target = 0, shown = 0, visible = true, ready = false, raf = 0, last = 0;
+  let target = 0, shown = 0, visible = true, ready = false, raf = 0, last = 0, lastDraw = 0;
+  let spin = 0;                          // degrees the Earth has turned since the scene started
+  const spinning = !opts.best;           // the stills show the opening exactly
   let quality = 1;                       // steps down if frames take too long
   const slow: number[] = [];
   let aspect = 1;
@@ -245,7 +252,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
   const draw = () => {
     const w = canvas.width, h = canvas.height;
     gl.viewport(0, 0, w, h);
-    const fr = frameAt(shown, aspect);
+    const fr = frameAt(shown, aspect, spin);
     gl.uniform2f(U.res, w, h);
     gl.uniform1f(U.halfMin, Math.min(w, h) / 2);
     gl.uniform3fv(U.earth, fr.earth);
@@ -265,8 +272,9 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     raf = 0;
     if (!ready || !visible) return;
     const dt = last ? Math.min(0.1, (now - last) / 1000) : 1 / 60;
-    // watch how long frames take while moving; draw fewer pixels if the device falls behind
-    if (last) {
+    const moving = shown !== target;
+    // watch how long frames take while scrolling; draw fewer pixels if the device falls behind
+    if (last && moving) {
       slow.push(now - last);
       if (slow.length >= 12) {
         const sorted = [...slow].sort((a, b) => a - b);
@@ -275,10 +283,14 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
       }
     }
     last = now;
-    const gap = target - shown;
-    shown = Math.abs(gap) < 1e-4 ? target : shown + gap * (1 - Math.exp(-dt / 0.12));
-    draw();
-    if (shown !== target) raf = requestAnimationFrame(tick);
+    if (spinning) spin += SPIN_RATE * dt;
+    if (moving) {
+      const gap = target - shown;
+      shown = Math.abs(gap) < 1e-4 ? target : shown + gap * (1 - Math.exp(-dt / 0.12));
+    }
+    // only the slow spin is moving: about 30 frames a second is plenty
+    if (moving || now - lastDraw >= IDLE_FRAME) { draw(); lastDraw = now; }
+    if (spinning || shown !== target) raf = requestAnimationFrame(tick);
     else last = 0;
   };
   const kick = () => { if (!raf && ready && visible) raf = requestAnimationFrame(tick); };
@@ -314,6 +326,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     shown = target;
     draw();
     opts.onReady?.();
+    kick(); // start the spin
     // then the sharper maps, one at a time, swapped in while the browser is idle
     for (const n of first) {
       const k = wanted(n);
@@ -334,7 +347,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
       if (immediate || !ready) { shown = target; if (ready) draw(); return; }
       kick();
     },
-    setVisible(v) { visible = v; if (v) { if (ready) draw(); kick(); } },
+    setVisible(v) { visible = v; last = 0; if (v) { if (ready) draw(); kick(); } },
     sharp: sharp.then(() => undefined, () => undefined),
   };
 }

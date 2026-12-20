@@ -20,9 +20,11 @@ const widgets = (content.widgets || []).filter((w: any) => w.active !== false &&
 ---
 <Base locale={locale} path="/">
   <Journey locale={locale} t={t} kicker={t('hero.kicker')} title={banner?.title?.[locale] || t('hero.title')} subtitle={banner?.subtitle?.[locale] || t('hero.subtitle')} />
-  <!-- the rest of the page rises over the film's last frame (see Journey.astro) -->
+  <!-- the rest of the page rises over the opening's last picture (see Journey.astro) -->
   <div class="journey-landing">
   <div class="container search-wrap" id="search">
+    <!-- the jet rises from below and comes towards the viewer as the search box arrives, then stays (scripts/journey.ts sets --jet) -->
+    <div class="landing-jet" aria-hidden="true"><img src="/brand/jet-640.webp" srcset="/brand/jet-640.webp 640w, /brand/jet-1200.webp 1200w" sizes="(min-width: 760px) 520px, 72vw" width="1200" height="440" alt="" decoding="async" /></div>
     <SearchForm locale={locale} />
   </div>
 
