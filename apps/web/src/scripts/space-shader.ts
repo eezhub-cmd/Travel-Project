@@ -1,0 +1,242 @@
+/**
+ * Shaders for the home page's space scene (space-scene.ts). One full-screen triangle; every pixel
+ * casts a ray from the camera and finds the Earth, the Moon or the sky analytically, so the
+ * picture is sharp at any screen size and nothing is pre-rendered.
+ *
+ * View space: camera at the origin looking down -z, y up. Earth radius 1. Lighting is computed in
+ * linear light, then tone-mapped and encoded for the screen.
+ */
+
+export const VERTEX = /* glsl */ `#version 300 es
+void main() {
+  // one triangle that covers the screen
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+export const FRAGMENT = /* glsl */ `#version 300 es
+precision highp float;
+
+uniform vec2 uRes;        // drawing buffer size in pixels
+uniform float uHalfMin;   // half of the shorter side, in pixels
+uniform float uF;         // focal length (1 / tan of half the field of view across the shorter side)
+uniform vec3 uEarth;      // Earth centre
+uniform mat3 uEarthRot;   // view → Earth surface (longitude/latitude) frame
+uniform float uCloudShift;
+uniform vec3 uSun;        // unit direction towards the Sun
+uniform float uSunVis;    // how much of the Sun's disc is not hidden (0..1)
+uniform vec3 uSunScreen;  // Sun position on screen (x, y in shorter-side units) and how much it is on screen
+uniform vec3 uMoon;       // Moon centre
+uniform mat3 uMoonRot;
+uniform float uMoonR;
+uniform mat3 uStarRot;
+uniform float uExposure;
+
+uniform sampler2D uDay;    // sRGB colour
+uniform sampler2D uNight;  // city lights, red channel
+uniform sampler2D uClouds; // cloud cover, red channel
+uniform sampler2D uMoonTex;
+
+out vec4 outColor;
+
+const float PI = 3.14159265359;
+const float ATMOS = 0.035;            // atmosphere height, Earth radii
+const vec3 SUN_COLOR = vec3(1.0, 0.95, 0.88);
+const vec3 SKY_BLUE = vec3(0.30, 0.55, 1.0);
+const vec3 SUNSET = vec3(1.0, 0.45, 0.16);
+
+float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+vec2 hash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
+
+// nearest hit distance of a ray with a sphere, or -1
+float hitSphere(vec3 ro, vec3 rd, vec3 c, float r) {
+  vec3 oc = ro - c;
+  float b = dot(oc, rd);
+  float h = b * b - (dot(oc, oc) - r * r);
+  if (h < 0.0) return -1.0;
+  float t = -b - sqrt(h);
+  return t > 0.0 ? t : -1.0;
+}
+
+// longitude/latitude texture coordinates of a unit vector in a body's own frame
+vec2 lonLat(vec3 n) {
+  float lon = atan(-n.z, n.x);
+  float lat = asin(clamp(n.y, -1.0, 1.0));
+  return vec2(0.5 + lon / (2.0 * PI), 0.5 - lat / PI);
+}
+
+// Texture lookups that stay sharp and seamless where longitude wraps around: derivatives are
+// taken from whichever of two parameterisations is continuous at this pixel.
+struct Grad { vec2 dx; vec2 dy; };
+Grad gradOf(vec2 uv) {
+  vec2 uv2 = vec2(fract(uv.x + 0.5) - 0.5, uv.y);
+  vec2 dx1 = dFdx(uv), dy1 = dFdy(uv), dx2 = dFdx(uv2), dy2 = dFdy(uv2);
+  return Grad(dot(dx1, dx1) < dot(dx2, dx2) ? dx1 : dx2, dot(dy1, dy1) < dot(dy2, dy2) ? dy1 : dy2);
+}
+
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+
+vec3 stars(vec3 rd, float pixelAngle) {
+  vec3 d = uStarRot * rd;
+  vec3 a = abs(d);
+  vec2 uv; float face;
+  if (a.x >= a.y && a.x >= a.z) { uv = d.yz / a.x; face = d.x > 0.0 ? 0.0 : 1.0; }
+  else if (a.y >= a.z) { uv = d.xz / a.y; face = d.y > 0.0 ? 2.0 : 3.0; }
+  else { uv = d.xy / a.z; face = d.z > 0.0 ? 4.0 : 5.0; }
+  const float N = 180.0;
+  vec2 g = (uv * 0.5 + 0.5) * N;
+  vec2 cell = floor(g);
+  vec2 seed = cell + face * 271.0;
+  float h = hash12(seed);
+  if (h > 0.45) return vec3(0.0);
+  vec2 pos = cell + 0.15 + 0.7 * hash22(seed);
+  // distance in angle: one cell spans about 2/N radians
+  float dist = length(g - pos) * (2.0 / N) / pixelAngle; // in pixels
+  float mag = pow(hash12(seed + 7.1), 9.0);              // most stars are faint
+  float bright = 0.05 + 2.2 * mag;
+  float core = exp(-dist * dist * 0.9);
+  float t = hash12(seed + 3.3);
+  vec3 tint = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.85, 0.7), t);
+  return tint * bright * core;
+}
+
+vec3 sunGlow(vec3 rd, float sunVis) {
+  float c = clamp(dot(rd, uSun), -1.0, 1.0);
+  float ang = acos(c);
+  const float R = 0.0095;  // drawn a little larger than the real Sun, so it reads on a phone
+  float disc = smoothstep(R * 1.08, R * 0.92, ang) * 60.0;
+  float glow = exp(-ang * 55.0) * 2.4 + exp(-ang * 11.0) * 0.4 + exp(-ang * 3.0) * 0.035;
+  // a soft horizontal streak, like a camera lens
+  vec3 off = rd - uSun;
+  float streak = exp(-abs(off.y) * 260.0) * exp(-abs(off.x) * 9.0) * 0.5;
+  return SUN_COLOR * (disc + (glow + streak) * sunVis);
+}
+
+void main() {
+  vec2 p = (gl_FragCoord.xy - 0.5 * uRes) / uHalfMin;
+  vec3 rd = normalize(vec3(p, -uF));
+  vec3 ro = vec3(0.0);
+  float pixelAngle = 1.0 / (uHalfMin * uF);
+
+  float tE = hitSphere(ro, rd, uEarth, 1.0);
+  float tM = hitSphere(ro, rd, uMoon, uMoonR);
+
+  // texture coordinates for every pixel (also where a body is missed), so derivatives are valid
+  float tca = dot(uEarth, rd);
+  vec3 nE = normalize(tE > 0.0 ? rd * tE - uEarth : rd * tca - uEarth);
+  vec2 uvE = lonLat(uEarthRot * nE);
+  Grad gE = gradOf(uvE);
+  vec2 uvC = vec2(uvE.x + uCloudShift, uvE.y);
+  float tcm = dot(uMoon, rd);
+  vec3 nM = normalize(tM > 0.0 ? rd * tM - uMoon : rd * tcm - uMoon);
+  vec2 uvM = lonLat(uMoonRot * nM);
+  Grad gM = gradOf(uvM);
+
+  vec3 col = vec3(0.0);
+  bool moonFirst = tM > 0.0 && (tE < 0.0 || tM < tE);
+
+  if (moonFirst) {
+    vec3 n = nM;
+    vec3 alb = textureGrad(uMoonTex, uvM, gM.dx, gM.dy).rgb;
+    float ndl = dot(n, uSun);
+    float ndv = max(dot(n, -rd), 0.0);
+    // Lommel-Seeliger: the Moon looks flat and bright near full
+    float ls = ndl > 0.0 ? 2.0 * ndl / (ndl + ndv + 1e-3) : 0.0;
+    // the Earth's shadow on the Moon (reddish in the middle)
+    vec3 pm = rd * tM;
+    vec3 toE = uEarth - pm;
+    float along = dot(toE, uSun);
+    float dLine = length(toE - uSun * along);
+    float inShadow = along > 0.0 ? 1.0 - smoothstep(0.85, 1.15, dLine) : 0.0;
+    vec3 light = mix(vec3(1.0), vec3(0.35, 0.08, 0.03) * 0.25, inShadow);
+    col = alb * SUN_COLOR * ls * light * 1.05 + alb * vec3(0.55, 0.7, 1.0) * 0.045; // earthshine: the night side is lit faintly by the Earth
+  } else if (tE > 0.0) {
+    vec3 n = nE;
+    vec3 day = textureGrad(uDay, uvE, gE.dx, gE.dy).rgb;
+    float night = textureGrad(uNight, uvE, gE.dx, gE.dy).r;
+    float cloud = textureGrad(uClouds, uvC, gE.dx, gE.dy).r;
+    float ndl = dot(n, uSun);
+    float ndv = max(dot(n, -rd), 0.0);
+
+    // shadow of the Moon on the Earth (an eclipse, when they line up)
+    vec3 pe = rd * tE;
+    vec3 toM = uMoon - pe;
+    float alongM = dot(toM, uSun);
+    float dM = length(toM - uSun * alongM);
+    float moonShadow = alongM > 0.0 ? 1.0 - smoothstep(uMoonR * 0.55, uMoonR * 1.6, dM) * 1.0 : 0.0;
+    float sun = 1.0 - 0.92 * moonShadow;
+
+    float wrap = clamp((ndl + 0.04) / 1.04, 0.0, 1.0);
+    float terminator = smoothstep(-0.12, 0.16, ndl);
+    vec3 sunLight = mix(mix(SUN_COLOR, SUNSET, 0.55), SUN_COLOR, smoothstep(0.0, 0.2, ndl)) * sun;
+
+    // oceans: blue-dominant, darker pixels of the day map
+    float ocean = clamp((day.b - max(day.r, day.g)) * 6.0, 0.0, 1.0) * (1.0 - smoothstep(0.08, 0.3, dot(day, vec3(0.3, 0.6, 0.1))));
+    vec3 h = normalize(uSun - rd);
+    float spec = (pow(max(dot(n, h), 0.0), 140.0) * 1.8 + pow(max(dot(n, h), 0.0), 14.0) * 0.03) * ocean * terminator;
+
+    vec3 ground = day * sunLight * wrap * terminator * (1.0 - 0.45 * cloud);
+    ground += SUN_COLOR * spec * (1.0 - cloud) * sun;
+    vec3 cloudCol = vec3(1.0) * sunLight * (wrap * 1.05) * terminator;
+    vec3 surf = mix(ground, cloudCol, cloud * 0.92);
+
+    // city lights on the night side, dimmed under clouds
+    float dark = 1.0 - smoothstep(-0.22, 0.04, ndl);
+    surf += vec3(1.0, 0.72, 0.42) * pow(night, 1.6) * 1.35 * dark * (1.0 - cloud * 0.75);
+
+    // atmosphere seen from above: blue haze towards the edge, warm along the terminator
+    float fres = pow(1.0 - ndv, 2.6);
+    float dayside = smoothstep(-0.25, 0.25, ndl);
+    vec3 haze = mix(SUNSET * 0.9, SKY_BLUE, smoothstep(-0.05, 0.35, ndl)) * dayside * sun;
+    surf = mix(surf, haze, fres * 0.75 * dayside) + haze * fres * 0.35;
+    // a thin glow along the terminator
+    surf += SUNSET * exp(-abs(ndl) * 40.0) * 0.012 * (1.0 - cloud * 0.5);
+    col = surf;
+  } else {
+    col = stars(rd, pixelAngle);
+  }
+
+  // atmosphere glow around the limb (rays that pass just above the surface)
+  if (tca > 0.0) {
+    vec3 q = rd * tca;
+    float b = length(q - uEarth);
+    if (b > 0.985 && b < 1.0 + ATMOS * 3.0) {
+      float hgt = max(b - 1.0, 0.0) / ATMOS;
+      float dens = exp(-hgt * 2.4) * smoothstep(0.985, 1.003, b);
+      vec3 nq = normalize(q - uEarth);
+      float nl = dot(nq, uSun);
+      float lit = smoothstep(-0.32, 0.22, nl);
+      float forward = pow(max(dot(rd, uSun), 0.0), 18.0); // the Sun behind the Earth lights the rim
+      vec3 rim = mix(SUNSET, SKY_BLUE, smoothstep(-0.1, 0.35, nl)) * lit * 0.9
+               + mix(SUNSET, vec3(1.0, 0.8, 0.55), 0.4) * forward * 3.5 * uSunVis
+               + SUNSET * exp(-abs(nl) * 9.0) * 0.35;
+      bool behind = moonFirst && tM < tca;
+      if (!behind) col += rim * dens;
+    }
+  }
+
+  // the Sun: its disc only where nothing is in front, its glare over everything
+  bool open = tE < 0.0 && tM < 0.0;
+  if (open) col += sunGlow(rd, uSunVis);
+  else {
+    float ang = acos(clamp(dot(rd, uSun), -1.0, 1.0));
+    col += SUN_COLOR * (exp(-ang * 55.0) * 1.6 + exp(-ang * 11.0) * 0.3) * uSunVis;
+  }
+
+  // lens ghosts on the line from the Sun through the centre of the picture
+  if (uSunScreen.z > 0.0) {
+    vec2 s = uSunScreen.xy;
+    for (int i = 0; i < 3; i++) {
+      float k = i == 0 ? -0.45 : (i == 1 ? -0.9 : 0.35);
+      float rad = i == 0 ? 0.07 : (i == 1 ? 0.16 : 0.045);
+      vec3 tint = i == 0 ? vec3(0.45, 0.65, 1.0) : (i == 1 ? vec3(0.9, 0.55, 0.3) : vec3(0.6, 1.0, 0.7));
+      float d = length(p - s * k);
+      col += tint * smoothstep(rad, rad * 0.55, d) * 0.035 * uSunScreen.z * uSunVis;
+    }
+  }
+
+  col = aces(col * uExposure);
+  col = pow(col, vec3(1.0 / 2.2));
+  col += (hash12(gl_FragCoord.xy) - 0.5) / 255.0; // dither: no banding in the dark gradients
+  outColor = vec4(col, 1.0);
+}`;
