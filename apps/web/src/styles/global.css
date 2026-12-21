@@ -270,7 +270,7 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .leg-tabs { display: flex; gap: .4rem; margin-bottom: .75rem; flex-wrap: wrap; }
 
 /* ---------- footer ---------- */
-.site-footer { background: var(--night); color: #cfd3df; padding-block: 3rem 2rem; margin-top: 2rem; font-size: .92rem; border-top: 1px solid var(--line); }
+.site-footer { position: relative; z-index: 2; background: var(--night); color: #cfd3df; padding-block: 3rem 2rem; margin-top: 2rem; font-size: .92rem; border-top: 1px solid var(--line); }
 .site-footer h3 { color: #fff; font-family: var(--font-display); font-weight: 500; font-size: 1.15rem; margin: 0 0 .6rem; }
 .site-footer .cols { display: grid; gap: 2rem; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
 .site-footer a { color: #fff; text-decoration: none; }
