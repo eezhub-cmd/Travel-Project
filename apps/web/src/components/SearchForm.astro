@@ -13,7 +13,7 @@ const action = localePath(locale, '/search/');
 <form class="search-card" data-search-form action={action} method="get" novalidate data-compact={compact ? '1' : undefined}>
   <div class="tabs" role="tablist" aria-label={t('form.search')}>
     {CATEGORIES.map((c) => (
-      <button type="button" role="tab" data-cat={c} aria-selected={c === 'flights' ? 'true' : 'false'} hidden={c !== 'flights'}>
+      <button type="button" role="tab" data-cat={c} aria-selected={c === 'flights' ? 'true' : 'false'} hidden={c !== 'flights' && c !== 'hotels'}>
         <span aria-hidden="true">{icons[c]}</span>{t(`tab.${c}` as any)}
       </button>
     ))}

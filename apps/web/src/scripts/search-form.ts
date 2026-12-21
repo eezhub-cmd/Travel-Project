@@ -84,7 +84,7 @@ export function initSearchForm() {
   const today = isoDate(new Date());
   const err = $('[data-form-error]');
 
-  // ---- tabs (categories with an enabled connector) ----
+  // ---- tabs: flights and hotels always; other categories once they have an enabled connector ----
   const catInput = $<HTMLInputElement>('input[name="category"]');
   const setCat = (cat: string) => {
     catInput.value = cat;
@@ -97,8 +97,8 @@ export function initSearchForm() {
   };
   for (const b of $$<HTMLButtonElement>('[data-cat]')) b.addEventListener('click', () => setCat(b.dataset.cat!));
   getJson<{ categories: string[] }>('/categories').then((r) => {
-    for (const b of $$<HTMLButtonElement>('[data-cat]')) b.hidden = b.dataset.cat !== 'flights' && !r.categories.includes(b.dataset.cat!);
-  }).catch(() => { /* flights only */ });
+    for (const b of $$<HTMLButtonElement>('[data-cat]')) b.hidden = b.dataset.cat !== 'flights' && b.dataset.cat !== 'hotels' && !r.categories.includes(b.dataset.cat!);
+  }).catch(() => { /* flights and hotels only */ });
 
   // ---- trip type ----
   const tripInput = $<HTMLInputElement>('input[name="trip"]');

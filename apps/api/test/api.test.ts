@@ -123,6 +123,23 @@ describe('admin security', () => {
     expect(r.json.issues.join('\n')).toMatch(/private|reserved|IP/);
     expect(r.json.issues.join('\n')).toMatch(/not_declared/);
   });
+
+  it('offers a valid hotel starter template, and hotel API templates import and save', async () => {
+    const meta = await call('GET', '/api/admin/meta');
+    expect(meta.json.blankHotels.category).toBe('hotels');
+    expect(Object.keys(meta.json.blankHotels.mapping.fields)).toEqual(expect.arrayContaining(['hotel_name', 'price', 'currency', 'stars', 'image', 'deeplink']));
+    const created = await call('POST', '/api/admin/connectors', { kind: 'generic', definition: meta.json.blankHotels, note: 'created' });
+    expect(created.status).toBe(201);
+    expect(created.json.connector.category).toBe('hotels');
+    for (const f of ['liteapi-hotels.json', 'example-hotels-rest.json']) {
+      const file = JSON.parse(readFileSync(join(import.meta.dirname, '../../../examples/connectors', f), 'utf8'));
+      const r = await call('POST', '/api/admin/connectors/import', file);
+      expect(r.status, f).toBe(201);
+      expect(r.json.connector.enabled, f).toBe(false);
+      await call('DELETE', `/api/admin/connectors/${r.json.connector.id}`);
+    }
+    await call('DELETE', `/api/admin/connectors/${created.json.connector.id}`);
+  });
 });
 
 describe('stage 2: Travelpayouts end to end', () => {

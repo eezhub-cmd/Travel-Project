@@ -172,6 +172,7 @@ adminRoutes.get('/meta', (c) => c.json({
   variables: REQUEST_VARS,
   deeplinkVariables: ['deeplink', 'provider_offer_id', 'sub_id', 'click_id', 'marker', 'affiliate_id', 'price', 'currency', 'airline', 'flight_number', 'depart_at', 'hotel_name', 'title', 'origin', 'destination', 'depart_date', 'return_date', 'adults', 'locale'],
   blank: blankDefinition('flights'),
+  blankHotels: blankDefinition('hotels'),
   travelpayoutsDefaults: BuiltinTravelpayoutsSchema.parse({}),
 }));
 

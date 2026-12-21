@@ -428,3 +428,9 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .journey-landing .search-card > * { position: relative; z-index: 1; }
 @media (min-width: 760px) { .journey-landing { --strip: 50px; } }
 @media (prefers-reduced-motion: reduce) { .journey-hint span { animation: none; } }
+
+/* no partner for this category yet: hand the request to the team on WhatsApp */
+.ask-team { display: flex; flex-direction: column; align-items: flex-start; gap: .75rem; }
+.ask-team p { margin: 0; }
+@media (min-width: 980px) { .results-layout.no-partner { grid-template-columns: 1fr; } }
+.no-partner .filters, .no-partner .toolbar, .no-partner [data-providers], .no-partner [data-redirect-note] { display: none; }

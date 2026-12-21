@@ -206,8 +206,27 @@ function renderList() {
     if (sub) sub.textContent = top ? money(top.display_price ?? top.price, state.resp!.currency) + (top.duration && cat === 'flights' ? ' · ' + duration(top.duration) : '') : '';
   }
   const box = $('[data-list]');
+  const noPartner = !state.resp!.providers.length;
+  document.querySelector('.results-layout')?.classList.toggle('no-partner', noPartner);
+  if (noPartner) { box.innerHTML = askTeam(); return; }
   if (!list.length) { box.innerHTML = `<p class="notice">${esc(t('results.none'))}</p>`; return; }
   box.innerHTML = list.slice(0, 150).map((o) => (o.category === 'flights' ? flightCard(o) : o.category === 'hotels' ? hotelCard(o) : genericCard(o))).join('');
+}
+
+/**
+ * No partner is switched on for this category yet (e.g. hotels before a hotel API is connected):
+ * offer to send the request to the team on WhatsApp, pre-filled with what the traveller searched.
+ */
+function askTeam(): string {
+  const p = new URLSearchParams(location.search);
+  const cat = p.get('category') || 'flights';
+  const [adults, rooms] = (p.get('guests') || '2:1').split(':');
+  const what = cat === 'hotels'
+    ? t('wa.hotel', { place: p.get('location') || p.get('dest') || '', in: p.get('checkin') || '', out: p.get('checkout') || '', adults: adults || '2', rooms: rooms || '1' })
+    : [t(`tab.${cat}`), summary(p), p.get('depart') || p.get('checkin') || ''].filter(Boolean).join(', ');
+  const base = document.querySelector<HTMLAnchorElement>('a.wa')?.href;
+  const link = base ? `<a class="btn btn-wa" href="${esc(base + '?text=' + encodeURIComponent(t('wa.request', { what })))}" target="_blank" rel="noopener">${WA_ICON}<span>${esc(t('results.askTeam'))}</span></a>` : '';
+  return `<div class="notice ask-team"><p>${esc(t('results.noPartner'))}</p>${link}</div>`;
 }
 
 function renderProviders() {

@@ -254,7 +254,9 @@ function Versions({ id, user, onRolledBack }: { id: string; user: User; onRolled
 }
 
 export default function ConnectorEditor({ id, user, tab }: { id: string; user: User; tab?: string }) {
-  const isNew = id === 'new';
+  // 'new-hotels' opens the wizard on the hotel starter template (from Hotel APIs)
+  const isNew = id === 'new' || id === 'new-hotels';
+  const startCategory = id === 'new-hotels' ? 'hotels' : 'flights';
   const step: Step = (STEPS.find(([k]) => k === tab)?.[0] ?? 'basics') as Step;
   const go = (s: Step) => { location.hash = `#/connectors/${id}/${s}`; };
   const manager = can(user, 'manager');
@@ -265,7 +267,7 @@ export default function ConnectorEditor({ id, user, tab }: { id: string; user: U
   const [note, setNote] = useState('');
   const [secretVals, setSecretVals] = useState<Record<string, string>>({});
   const [newSecret, setNewSecret] = useState('');
-  const [sample, setSample] = useState<SampleQuery>(defaultSample('flights'));
+  const [sample, setSample] = useState<SampleQuery>(defaultSample(startCategory));
   const [result, setResult] = useState<any>(null);
   const [activeField, setActiveField] = useState('');
   const load = useAsync<void>();
@@ -276,7 +278,7 @@ export default function ConnectorEditor({ id, user, tab }: { id: string; user: U
   const reload = () => load.run(async () => {
     const m = meta || (await get('/meta'));
     setMeta(m);
-    if (isNew) { if (!def) setDefState(clone(m.blank)); return; }
+    if (isNew) { if (!def) setDefState(clone(startCategory === 'hotels' ? (m.blankHotels ?? { ...m.blank, category: 'hotels' }) : m.blank)); return; }
     const r = await get(`/connectors/${id}`);
     setConn(r.connector);
     setDefState(clone(r.connector.definition));
@@ -353,8 +355,8 @@ export default function ConnectorEditor({ id, user, tab }: { id: string; user: U
     <div class="editor">
       <header class="ph">
         <div>
-          <a href="#/connectors" class="muted small">← Connectors</a>
-          <h1>{isNew ? 'New connector' : def.name}</h1>
+          {def.category === 'hotels' ? <a href="#/hotels" class="muted small">← Hotel APIs</a> : <a href="#/connectors" class="muted small">← Connectors</a>}
+          <h1>{isNew ? (startCategory === 'hotels' ? 'New hotel API' : 'New connector') : def.name}</h1>
           {!isNew && <div class="row wrap small"><HealthBadge status={conn.health.status} /><span class="muted">{conn.health.message}</span><span class="muted">v{conn.version}</span>{conn.enabled ? <Badge tone="ok">enabled</Badge> : <Badge>disabled</Badge>}</div>}
         </div>
         {!isNew && manager && (

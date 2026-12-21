@@ -4,6 +4,7 @@ import { can, get, post, setCsrf, type User } from './api';
 import { ErrorBox, Field, Text, useAsync } from './ui';
 import Dashboard from './Dashboard';
 import Connectors from './Connectors';
+import HotelApis from './HotelApis';
 import ConnectorEditor from './ConnectorEditor';
 import Content from './Content';
 import OwnBooking from './OwnBooking';
@@ -63,6 +64,7 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
 const NAV: { path: string; label: string; icon: string; min?: 'manager' | 'super_admin' }[] = [
   { path: '/dashboard', label: 'Revenue & analytics', icon: '📈' },
   { path: '/connectors', label: 'API connectors', icon: '🔌' },
+  { path: '/hotels', label: 'Hotel APIs', icon: '🏨' },
   { path: '/own', label: 'GraceLink fares', icon: '💬' },
   { path: '/visa', label: 'Visa services', icon: '🛂' },
   { path: '/content', label: 'Content', icon: '📝' },
@@ -89,6 +91,7 @@ export default function App() {
   let page;
   switch (section) {
     case 'connectors': page = id ? <ConnectorEditor key={id} id={id} user={user} tab={sub} /> : <Connectors user={user} />; break;
+    case 'hotels': page = <HotelApis user={user} />; break;
     case 'visa': page = <VisaServices user={user} tab={id} />; break;
     case 'own': page = <OwnBooking user={user} tab={id} />; break;
     case 'content': page = <Content user={user} />; break;
@@ -106,7 +109,7 @@ export default function App() {
         </div>
         <nav>
           {NAV.filter((n) => !n.min || can(user, n.min)).map((n) => (
-            <a href={'#' + n.path} class={'/' + section === n.path || (n.path === '/dashboard' && !section) ? 'on' : ''}><span aria-hidden="true">{n.icon}</span> {n.label}</a>
+            <a href={'#' + n.path} class={'/' + (id === 'new-hotels' ? 'hotels' : section) === n.path || (n.path === '/dashboard' && !section) ? 'on' : ''}><span aria-hidden="true">{n.icon}</span> {n.label}</a>
           ))}
         </nav>
         <div class="me">

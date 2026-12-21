@@ -179,7 +179,7 @@ Add your custom domain to the Pages project, open `https://<domain>/admin/`, ent
 4. **Users & audit**: add managers (manage connectors, content, settings) and viewers (read-only).
 5. **GraceLink fares** (optional): flights your own team issues, booked over WhatsApp. See the next section.
 6. **Visa services** (optional): KSA exit/re-entry and related requests, sent to your team on WhatsApp, and instant visa checks through Muqeem's Tamreer API. See [Visa services](#visa-services-ksa-visa-requests-on-whatsapp-and-instant-visa-checks).
-7. **LiteAPI hotels** (optional): import `examples/connectors/liteapi-hotels.json`. See [LiteAPI hotels](#liteapi-hotels).
+7. **Hotel APIs** (optional): connect hotel partners: LiteAPI in one click, or any other hotel API with the wizard. See [Hotel APIs](#hotel-apis).
 
 Updating an existing deployment: run `npm run db:migrate:remote` in `apps/api` before `npm run deploy`, so new migrations (such as `0002_own_booking.sql`, `0003_visa_requests.sql` and `0004_tamreer.sql`) are applied.
 
@@ -328,12 +328,25 @@ What to know:
 
 </div>
 
+## Hotel APIs
+
+The search box always has a **Hotels** button next to Flights (other categories, such as cars or tours, appear once one of their connectors is switched on). Hotel partners are connected in **Admin → Hotel APIs**:
+
+- **LiteAPI (ready-made):** **Add LiteAPI** adds the LiteAPI connector, switched off, and opens its keys step. Then follow [LiteAPI hotels](#liteapi-hotels) from step 3.
+- **Sample hotel API (learn by example):** adds `examples/connectors/example-hotels-rest.json`, a fully filled-in hotel connector whose addresses are not a real partner. Replace them with your partner's values.
+- **Any other hotel API (wizard):** **Open the wizard** (or **+ Connect a hotel API**) starts the connector wizard on a hotel template: category hotels, the usual search parameters (`{location}`, `{check_in}`, `{check_out}`, `{adults}`, `{rooms}`, `{currency}`, `{locale}`) and every hotel field ready to map (hotel name, total price, currency, price per night, stars, rating, reviews, address, city, photo, booking link). All the placeholder addresses and paths are examples: replace them using the partner's documentation, run **Test request** and click values to map them. REST, GraphQL and SOAP/XML, and every login method, work as for any connector ([Adding a new API](#adding-a-new-api-from-the-admin-panel-no-code-no-redeploy)).
+- **Import a connector file:** a hotel connector exported from another GraceLink panel or prepared for you. Keys are never in these files.
+
+The page lists your hotel APIs with health, calls, errors and an on/off switch, and says whether hotel search is live on the site. Every switched-on hotel API is searched at the same time and the results merged, like flights.
+
+**Before any hotel API is on:** travellers can still search hotels. The results page then says online prices are coming soon and offers **Send my request on WhatsApp**, which opens WhatsApp to your contact number with the city, dates, adults and rooms filled in. The same happens for any category searched while it has no partner switched on.
+
 ## LiteAPI hotels
 
 LiteAPI (by Nuitee) sells hotel rooms through a hosted white-label booking site and pays you a margin on each booking. The connector is ready to import: `examples/connectors/liteapi-hotels.json`.
 
 1. In LiteAPI's dashboard, copy your **sandbox API key** (it starts with `sand_` or `sandbox_`), set up your **white-label site** (it needs a sandbox payment key), and set your **default margin** in the commission section.
-2. **Admin → API connectors → Import JSON** and choose the file. It is imported switched off.
+2. **Admin → Hotel APIs → Add LiteAPI** (or **API connectors → Import JSON** with the file). It is added switched off.
 3. **Auth & secrets**: type the key into `api_key` and save it.
 4. **Deep link**: replace `whitelabel.example.com` with your white-label domain in the template and in **Allowed hosts**.
 5. **Test & map**: run **Test request** with a hotel search (destination `RUH`, for example). You should see hotel names, prices, stars and photos. Then **Save new version** and switch the connector on.
