@@ -20,13 +20,45 @@ Data lives in Docker volumes and survives updates and restarts:
 - `site`: the built site
 - `caddy_data`: the certificates
 
+## Quick start: a test server in one command
+
+For development and testing, use a subdomain such as `test.gracelinktravel.com`. Your current website on gracelinktravel.com is not touched.
+
+1. **DNS:** add an A record `test` → your server's IP address. gracelinktravel.com's DNS is on Cloudflare: Cloudflare dashboard → gracelinktravel.com → DNS → Add record, type A, name `test`, proxy status **DNS only** (grey cloud).
+2. **On the server** (Ubuntu or Debian, as a user with sudo):
+
+   ```bash
+   git clone https://github.com/isabella-grimes/Gracelink_ota.git
+   cd Gracelink_ota
+   sudo deploy/server/install.sh test.gracelinktravel.com --test
+   ```
+
+   The installer:
+   - installs Docker if it is missing;
+   - writes `deploy/server/.env` with new secrets (the first time only);
+   - notices when another web server already uses ports 80/443 (like labayak's) and then sits behind it;
+   - warns if the DNS record doesn't point at the server yet;
+   - builds and starts GraceLink, and adds a daily database back-up.
+
+   It ends by printing the admin address, the one-time setup token and the server's public IP address. Running it again is safe: settings and data are kept.
+3. **Admin:** open `https://test.gracelinktravel.com/admin/`, enter the setup token and create your super admin account.
+4. **Connect your APIs:** see [Connecting your flight and hotel APIs](#connecting-your-flight-and-hotel-apis) below.
+
+`--test` keeps the server out of search engines. For the real site later, run the same installer on the production server without `--test`, with your real domain.
+
 ## What you need
 
 - A Linux server with Docker and the Compose plugin. On Ubuntu, follow the official steps at https://docs.docker.com/engine/install/ubuntu/. `docker compose version` should work.
-- The repository on the server: `git clone https://github.com/isabella-grimes/Gracelink_ota.git`. If the repository is private, use a deploy key.
-- At least 1 GB of RAM and 3 GB of free disk. The first build downloads Node packages.
+- The repository on the server: `git clone https://github.com/isabella-grimes/Gracelink_ota.git`. The repository is public, so no key is needed. If you make it private later, use a deploy key.
+- At least 2 GB of RAM (or 1 GB plus swap) and 5 GB of free disk. The first build downloads Node packages and builds the site.
+- Ports 80 and 443 open to the internet (unless another web server on the machine already handles them).
+- Outgoing HTTPS allowed, so the server can reach your partner APIs, Duffel and Stripe.
+
+The installer below sets up Docker itself; the manual steps follow after it.
 
 ## Install
+
+The steps below are what `install.sh` does, for setting up by hand.
 
 ### A. The server only runs GraceLink (Caddy here handles HTTPS)
 
@@ -72,18 +104,37 @@ If that Caddy itself runs in Docker, `127.0.0.1` means its own container. In tha
 
 Add `--test` to `setup.sh` for a test server: every page then gets `noindex`, and `robots.txt` blocks search engines.
 
+## Connecting your flight and hotel APIs
+
+Everything is done in the admin panel, with no code and no redeploy. Keys are stored encrypted in the database, shown masked, and never sent to the browser or written to files.
+
+| What | Where in the admin | For testing |
+| --- | --- | --- |
+| Flights you sell and ticket yourself | **Booking suppliers → Duffel** | An access token starting `duffel_test_` books test flights only |
+| Card payments for those bookings | **Payments** (super admin) | Stripe **test** keys (`sk_test_…`). In Stripe → Developers → Webhooks, add `https://<your domain>/api/payments/stripe/webhook` with the 4 events listed on the Payments page |
+| Any flight, hotel, car, tour, insurance, eSIM or transfer API (REST, GraphQL, JSON or XML) | **API connectors → + New connector**, or **Hotel APIs** | Choose environment "sandbox" and the partner's sandbox address |
+| Aviasales (Travelpayouts) affiliate results | **API connectors → Aviasales** | Your marker and API token |
+
+For each new API, the wizard asks for the address, sign-in method, the search request, and which response fields are the price, airline or hotel, times and booking link. **Test request** shows the partner's raw answer next to GraceLink's reading of it before you switch it on. The main README has a full example ("Adding a new API from the admin panel").
+
+Things to know about your server:
+- **IP allow-lists:** many suppliers (GDS, consolidators, bed banks) only accept calls from known IP addresses. Give them the server address the installer printed.
+- **Public addresses only:** for safety, GraceLink refuses to call private or internal network addresses (`10.x`, `192.168.x`, `localhost`, and the like). An API must be reachable on a public HTTPS address.
+- **Booking emails:** confirmation emails use Cloudflare Email Service, which a server outside Cloudflare can't use. Bookings still work, the customer sees everything on the booking page, and the booking's history in the admin notes that no email was sent.
+- **Stripe needs a real certificate:** the webhook only works on a domain with a valid HTTPS certificate, which Caddy gets once the DNS record points at the server.
+
 ## Everyday use
 
 | Task | Command (in `deploy/server`) |
 | --- | --- |
-| Update to the latest code | `./deploy.sh` (pulls, rebuilds, restarts; the database is kept) |
+| Update to the latest code | `sudo ./deploy.sh` (pulls, rebuilds, restarts; the database is kept) |
 | Status | `docker compose ps` |
 | Logs | `docker compose logs -f` (or `logs -f api`) |
 | Back up the database | `./backup.sh` → `backups/gracelink-<time>.sqlite` (keeps the newest 14) |
 | Restart | `docker compose restart` |
 | Stop | `docker compose down` (data stays; `down -v` would delete it) |
 
-Run `./backup.sh` daily from cron, for example `15 3 * * * /path/to/Gracelink_ota/deploy/server/backup.sh`, and copy `backups/` off the server.
+The installer adds `backup.sh` to root's crontab (daily at 03:15). If you set up by hand, add it yourself, for example `15 3 * * * /path/to/Gracelink_ota/deploy/server/backup.sh`. Copy `backups/` off the server regularly.
 
 **Keep a safe copy of `.env`.** Its `ENCRYPTION_KEY` encrypts every partner key saved in the admin. A backup of the database can't be used without it, and `setup.sh` never overwrites an existing `.env`.
 

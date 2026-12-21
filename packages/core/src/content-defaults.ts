@@ -11,8 +11,8 @@ export const DEFAULT_CONTENT: Record<ContentKey, any> = {
   contacts: {
     brand: 'GraceLink Travel & Tourism',
     offices: [
-      { id: 'sa', name: { en: 'Saudi Arabia', ar: 'المملكة العربية السعودية' }, company: 'GraceLink Travel & Tourism', phones: ['+966 53 665 2276', '+966 55 043 0050', '+966 55 563 0681'], email: '', address: '' },
       { id: 'uk', name: { en: 'United Kingdom', ar: 'المملكة المتحدة' }, company: 'Grace Link Travel & Tourism Company Ltd.', phones: ['+44 7350 490078', '+44 7454 985950'], email: '', address: '' },
+      { id: 'sa', name: { en: 'Saudi Arabia', ar: 'المملكة العربية السعودية' }, company: 'GraceLink Travel & Tourism', phones: ['+966 53 665 2276', '+966 55 043 0050', '+966 55 563 0681'], email: '', address: '' },
     ],
     whatsapp: '+966536652276',
   },

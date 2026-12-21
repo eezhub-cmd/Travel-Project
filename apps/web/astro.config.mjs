@@ -1,14 +1,12 @@
 import { defineConfig } from 'astro/config';
 import preact from '@astrojs/preact';
 
-// Test-site builds: Cloudflare Pages builds of any branch other than the production branch
-// (PRODUCTION_BRANCH, default "main") are the test site. They read build data from the staging API
-// and are kept out of search engines. SITE_NOINDEX=1 forces the same for any other build.
+// Preview builds: Cloudflare Pages builds of any branch other than the production branch
+// (PRODUCTION_BRANCH, default "main") are kept out of search engines. SITE_NOINDEX=1 forces the
+// same for any other build.
 const PROD_BRANCH = process.env.PRODUCTION_BRANCH || 'main';
-const STAGING_API_URL = 'https://gracelink-api-staging.gracelink.workers.dev';
 if (process.env.CF_PAGES === '1' && process.env.CF_PAGES_BRANCH && process.env.CF_PAGES_BRANCH !== PROD_BRANCH) {
   process.env.SITE_NOINDEX ||= '1';
-  process.env.API_BUILD_URL ||= STAGING_API_URL;
   process.env.SITE_URL ||= process.env.CF_PAGES_URL;
 }
 

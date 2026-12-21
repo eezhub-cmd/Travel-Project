@@ -11,7 +11,8 @@
     "./content-defaults": "./src/content-defaults.ts",
     "./places": "./src/places.ts",
     "./merge": "./src/merge.ts",
-    "./mapping": "./src/mapping.ts"
+    "./mapping": "./src/mapping.ts",
+    "./booking": "./src/booking/index.ts"
   },
   "dependencies": {
     "@xmldom/xmldom": "^0.9.6",

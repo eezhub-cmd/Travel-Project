@@ -215,7 +215,7 @@ async function travelpayoutsAdapter(app: AppContext) {
 publicRoutes.get('/calendar', async (c) => {
   const app = c.get('app');
   if (!(await limitPublic(app, c, 'calendar', 60))) return c.json({ error: 'Too many requests' }, 429);
-  const p = z.object({ origin: iata, destination: iata, month: z.string().regex(/^\d{4}-\d{2}$/), currency: z.string().regex(/^[A-Z]{3}$/).default('SAR') }).safeParse(c.req.query());
+  const p = z.object({ origin: iata, destination: iata, month: z.string().regex(/^\d{4}-\d{2}$/), currency: z.string().regex(/^[A-Z]{3}$/).default('GBP') }).safeParse(c.req.query());
   if (!p.success) return c.json({ error: 'origin, destination (IATA) and month (YYYY-MM) are required' }, 400);
   const { origin, destination, month, currency } = p.data;
   const key = `cal:${origin}:${destination}:${month}:${currency}`;
@@ -237,7 +237,7 @@ publicRoutes.get('/calendar', async (c) => {
 /** Popular destinations from an origin with cached "from" prices. */
 publicRoutes.get('/popular', async (c) => {
   const app = c.get('app');
-  const p = z.object({ origin: iata, currency: z.string().regex(/^[A-Z]{3}$/).default('SAR') }).safeParse(c.req.query());
+  const p = z.object({ origin: iata, currency: z.string().regex(/^[A-Z]{3}$/).default('GBP') }).safeParse(c.req.query());
   if (!p.success) return c.json({ error: 'origin (IATA) is required' }, 400);
   const key = `pop:${p.data.origin}:${p.data.currency}`;
   const cached = await app.cache.get(key);
@@ -260,7 +260,7 @@ publicRoutes.get('/route/:origin/:destination', async (c) => {
   const o = iata.safeParse(c.req.param('origin'));
   const d = iata.safeParse(c.req.param('destination'));
   if (!o.success || !d.success) return c.json({ error: 'Invalid route' }, 400);
-  const currency = /^[A-Z]{3}$/.test(c.req.query('currency') || '') ? c.req.query('currency')! : 'SAR';
+  const currency = /^[A-Z]{3}$/.test(c.req.query('currency') || '') ? c.req.query('currency')! : 'GBP';
   const key = `route:${o.data}:${d.data}:${currency}`;
   const cached = await app.cache.get(key);
   if (cached) return c.json(JSON.parse(cached));
@@ -309,6 +309,12 @@ publicRoutes.get('/go/:searchId/:offerId', async (c) => {
   if (!/^[a-z0-9]{4,40}$/i.test(searchId) || !/^[a-z0-9]{4,60}$/i.test(offerId)) return fail('unknown', 'Invalid link');
   const stored = await loadStoredOffer(app, searchId, offerId);
   if (!stored) return fail('unknown', 'This price has expired, please search again');
+  // sold by GraceLink itself: go to GraceLink's checkout, not to a partner
+  if (stored.offer.direct) {
+    const path = stored.query.locale === 'ar' ? '/ar/checkout/' : '/checkout/';
+    c.header('cache-control', 'no-store');
+    return c.redirect(`${site.replace(/\/$/, '')}${path}?s=${encodeURIComponent(searchId)}&o=${encodeURIComponent(offerId)}`, 302);
+  }
   // GraceLink's own bookings: hand the choice to the team on WhatsApp (own fares always; partner
   // flights matched by a rule only when the traveller picked the WhatsApp option)
   const own = stored.offer.own_booking;
@@ -333,7 +339,7 @@ publicRoutes.get('/go/:searchId/:offerId', async (c) => {
   }
   const row = await getConnector(app.db, stored.offer.provider_id);
   if (!row || !row.enabled) return fail(stored.offer.provider_id, 'Partner is no longer available');
-  const adapter = buildAdapter(row);
+  const adapter = buildAdapter(row, undefined, app.env);
   const secrets = await loadSecrets(app, row.id);
   const ctx = makeContext(app, adapter, secrets);
   const clickId = shortId('c');

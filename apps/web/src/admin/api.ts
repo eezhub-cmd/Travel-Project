@@ -1,5 +1,5 @@
 /** Admin API client: same-origin cookie session + CSRF header on every state-changing call. */
-const BASE = (import.meta.env.PUBLIC_API_BASE || '/api') + '/admin';
+export const BASE = (import.meta.env.PUBLIC_API_BASE || '/api') + '/admin';
 let csrf = '';
 
 export function setCsrf(token: string) { csrf = token; }

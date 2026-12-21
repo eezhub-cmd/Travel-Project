@@ -113,6 +113,16 @@ describe('SSRF protection', () => {
     const fetchImpl = (async (url: string) => new Response(null, { status: 302, headers: { location: 'https://169.254.169.254/meta' } })) as unknown as typeof fetch;
     await expect(safeFetch({ url: 'https://redir.example.net', method: 'GET', headers: {} }, { fetchImpl, resolver: async () => ['93.184.216.34'] })).rejects.toThrow(/private|reserved|Raw IP/);
   });
+  it('does not forward credentials to another origin on redirect', async () => {
+    const seen: Record<string, string>[] = [];
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      seen.push(init.headers as Record<string, string>);
+      return url.startsWith('https://a.example.net') ? new Response(null, { status: 302, headers: { location: 'https://b.example.org/x' } }) : new Response('ok');
+    }) as unknown as typeof fetch;
+    await safeFetch({ url: 'https://a.example.net/start', method: 'GET', headers: { authorization: 'Bearer s3cret', 'x-api-key': 'k', accept: 'application/json' } }, { fetchImpl, resolver: async () => ['93.184.216.34'] });
+    expect(seen[0]).toMatchObject({ authorization: 'Bearer s3cret', 'x-api-key': 'k' });
+    expect(seen[1]).toEqual({ accept: 'application/json' });
+  });
   it('enforces response size limits', async () => {
     const fetchImpl = (async () => new Response('x'.repeat(50_000))) as unknown as typeof fetch;
     await expect(safeFetch({ url: 'https://big.example.net', method: 'GET', headers: {} }, { fetchImpl, maxBytes: 10_000, resolver: async () => ['93.184.216.34'] })).rejects.toThrow(/size limit/);

@@ -2,12 +2,12 @@
 import { makeT, localePath, type Locale } from '../lib/i18n';
 import { getContent } from '../lib/build-data';
 import { CATEGORIES } from '@gracelink/core/schema';
+import { tabIcon } from '../lib/tab-icons';
 
 interface Props { locale: Locale; compact?: boolean; origin?: string; destination?: string }
 const { locale, compact = false, origin = '', destination = '' } = Astro.props;
 const content = await getContent();
 const t = makeT(locale, content.translations?.[locale] || {});
-const icons: Record<string, string> = { flights: '✈', hotels: '🏨', cars: '🚗', tours: '🧭', insurance: '🛡', esim: '📶', transfers: '🚐', other: '✦' };
 const action = localePath(locale, '/search/');
 /** always on the search box; other categories appear once one of their connectors is switched on */
 const ALWAYS = ['flights', 'hotels', 'cars', 'tours'];
@@ -17,11 +17,11 @@ const ALWAYS = ['flights', 'hotels', 'cars', 'tours'];
     <div class="tabs" role="tablist" aria-label={t('form.search')}>
       {CATEGORIES.map((c) => (
         <button type="button" role="tab" data-cat={c} data-always={ALWAYS.includes(c) ? '1' : undefined} aria-selected={c === 'flights' ? 'true' : 'false'} hidden={!ALWAYS.includes(c)}>
-          <span aria-hidden="true">{icons[c]}</span>{t(`tab.${c}` as any)}
+          <Fragment set:html={tabIcon(c)} />{t(`tab.${c}` as any)}
         </button>
       ))}
     </div>
-    <a class="tab-link" href={localePath(locale, '/visa/')}><span aria-hidden="true">🛂</span>{t('nav.visa')}</a>
+    <a class="tab-link" href={localePath(locale, '/visa/')}><Fragment set:html={tabIcon('visa')} />{t('nav.visa')}</a>
   </div>
   <input type="hidden" name="category" value="flights" />
 
@@ -37,7 +37,7 @@ const ALWAYS = ['flights', 'hotels', 'cars', 'tours'];
       <div class="od">
         <div class="field" data-ac="place">
           <label for="f-from">{t('form.from')}</label>
-          <input id="f-from" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" placeholder={locale === 'ar' ? 'الرياض (RUH)' : 'Riyadh (RUH)'} data-ac-input value={origin} />
+          <input id="f-from" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" placeholder={locale === 'ar' ? 'لندن (LON)' : 'London (LON)'} data-ac-input value={origin} />
           <input type="hidden" name="from" data-ac-code value={origin} />
         </div>
         <button type="button" class="swap" data-swap aria-label={t('form.swap')}>⇄</button>

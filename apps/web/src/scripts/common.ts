@@ -12,13 +12,14 @@ export function t(key: string, vars: Record<string, string | number> = {}): stri
 }
 
 const CURRENCY_KEY = 'gl_currency';
-export const SUPPORTED_CURRENCIES = ['SAR', 'GBP', 'USD'];
+export const SUPPORTED_CURRENCIES = ['GBP', 'USD', 'EUR', 'SAR'];
 export function getCurrency(): string {
   try {
     const c = localStorage.getItem(CURRENCY_KEY);
     if (c && SUPPORTED_CURRENCIES.includes(c)) return c;
   } catch { /* private mode */ }
-  return locale() === 'ar' ? 'SAR' : (navigator.language || '').endsWith('GB') ? 'GBP' : 'SAR';
+  // GraceLink operates from the UK: pounds by default; Arabic visitors start in riyals, US English in dollars
+  return locale() === 'ar' ? 'SAR' : /-US$/.test(navigator.language || '') ? 'USD' : 'GBP';
 }
 export function setCurrency(c: string) {
   try { localStorage.setItem(CURRENCY_KEY, c); } catch { /* ignore */ }

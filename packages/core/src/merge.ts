@@ -58,7 +58,7 @@ export function mergeOffers(lists: NormalizedOffer[][], opts: MergeOptions): Nor
       const better = offer.display_price! < existing.display_price! ||
         (offer.display_price === existing.display_price && (opts.priority[offer.provider_id] ?? 0) > (opts.priority[existing.provider_id] ?? 0));
       const [winner, loser] = better ? [offer, existing] : [existing, offer];
-      const alts = [...(winner.alternatives || []), ...(loser.alternatives || []), { provider_id: loser.provider_id, provider_name: loser.provider_name, price: loser.display_price!, currency: opts.displayCurrency, offer_id: loser.id }]
+      const alts = [...(winner.alternatives || []), ...(loser.alternatives || []), { provider_id: loser.provider_id, provider_name: loser.provider_name, price: loser.display_price!, currency: opts.displayCurrency, offer_id: loser.id, ...(loser.direct ? { direct: true } : {}) }]
         .filter((a, i, arr) => a.provider_id !== winner.provider_id && arr.findIndex((b) => b.provider_id === a.provider_id) === i)
         .sort((a, b) => a.price - b.price);
       byKey.set(k, { ...winner, alternatives: alts });

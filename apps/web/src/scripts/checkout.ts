@@ -1,0 +1,227 @@
+/**
+ * Checkout for fares GraceLink sells itself: re-check the fare, collect passengers and contact,
+ * then hand over to Stripe Checkout. Card details never touch this site.
+ */
+import type { NormalizedOffer } from '@gracelink/core/schema';
+import { api, dateLabel, duration, esc, getJson, localeHref, t, timeOf } from './common';
+
+interface Quote {
+  search_id: string; offer_id: string; offer: NormalizedOffer; sell_minor: number; currency: string; price_changed: boolean;
+  passenger_types: string[]; documents_required: boolean; conditions: string[]; expires_at?: string;
+  first_departure: string; last_departure: string; test_mode: boolean; terms_url: string;
+}
+
+const NAME = /^[A-Za-z][A-Za-z' -]{0,48}[A-Za-z]$|^[A-Za-z]$/;
+const PHONE = /^\+[1-9]\d{6,14}$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PASSPORT = /^[A-Z0-9]{5,20}$/;
+// ISO 3166-1 alpha-2 (plus XK, used on Kosovo passports); names come from the browser in the page language
+const COUNTRIES = ('AD AE AF AG AI AL AM AO AR AS AT AU AW AZ BA BB BD BE BF BG BH BI BJ BM BN BO BR BS BT BW BY BZ CA CD CF CG CH CI CK CL CM CN CO CR CU CV CW CY CZ '
+  + 'DE DJ DK DM DO DZ EC EE EG ER ES ET FI FJ FK FM FO FR GA GB GD GE GG GH GI GL GM GN GQ GR GT GU GW GY HK HN HR HT HU ID IE IL IM IN IQ IR IS IT JE JM JO JP '
+  + 'KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MG MH MK ML MM MN MO MR MS MT MU MV MW MX MY MZ NA NC NE NG NI NL NO NP NR NU NZ '
+  + 'OM PA PE PF PG PH PK PL PR PS PT PW PY QA RO RS RU RW SA SB SC SD SE SG SH SI SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TG TH TJ TL TM TN TO TR TT TV TW TZ '
+  + 'UA UG US UY UZ VA VC VE VG VI VN VU WS XK YE ZA ZM ZW').split(' ');
+
+const $ = <T extends Element = HTMLElement>(s: string, root: ParentNode = document) => root.querySelector<T>(s);
+
+export function moneyExact(minor: number, currency: string): string {
+  return new Intl.NumberFormat(document.documentElement.lang === 'ar' ? 'ar-SA-u-nu-latn' : 'en-GB', { style: 'currency', currency, currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(minor / 100);
+}
+
+/** Bookings made in this browser: ref → access token (lets the customer reopen the booking page). */
+export function rememberBooking(ref: string, token: string) {
+  try {
+    const all = JSON.parse(localStorage.getItem('gl_bookings') || '{}');
+    all[ref] = token;
+    localStorage.setItem('gl_bookings', JSON.stringify(all));
+  } catch { /* private mode: the customer can still look the booking up by email */ }
+}
+
+function legHtml(label: string, dep?: string, arr?: string, from?: string, to?: string, mins?: number, stops?: number) {
+  if (!dep) return '';
+  const st = stops == null ? '' : stops === 0 ? t('results.direct') : stops === 1 ? t('results.oneStop') : t('results.twoPlus');
+  return `<div class="co-leg">
+    <div class="co-leg-h">${esc(label)} · ${esc(dateLabel(dep, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))}</div>
+    <div class="itin">
+      <div><div class="t">${esc(timeOf(dep))}</div><div class="c">${esc(from || '')}</div></div>
+      <div class="mid">${esc(duration(mins))}<div class="line"></div>${esc(st)}</div>
+      <div style="text-align:end"><div class="t">${esc(timeOf(arr))}</div><div class="c">${esc(to || '')}</div></div>
+    </div>
+  </div>`;
+}
+
+export function tripHtml(o: NormalizedOffer) {
+  return `<div class="airline">${o.airline ? `<img src="https://pics.avs.io/56/56/${encodeURIComponent(o.airline)}.png" width="28" height="28" alt="" loading="lazy" onerror="this.remove()">` : ''}<span>${esc(o.airline_name || o.airline || '')}</span>${o.flight_number ? `<span class="muted">${esc(o.flight_number)}</span>` : ''}</div>
+    ${legHtml(t('co.outbound'), o.depart_at, o.arrive_at, o.origin, o.destination, o.duration, o.stops)}
+    ${legHtml(t('co.return'), o.return_depart_at, o.return_arrive_at, o.destination, o.origin, o.return_duration, o.return_stops)}
+    ${o.baggage ? `<p class="muted">${esc(t('results.baggage'))}: <bdi>${esc(o.baggage)}</bdi></p>` : ''}`;
+}
+
+function field(id: string, label: string, input: string, hint = '') {
+  return `<div class="field" data-field="${id}"><label for="${id}">${esc(label)}</label>${input}<small class="field-err" id="${id}-err" hidden></small>${hint ? `<small class="hint">${esc(hint)}</small>` : ''}</div>`;
+}
+
+function passengerHtml(i: number, type: string, docsRequired: boolean, countries: string) {
+  const p = `p${i}`;
+  const today = new Date().toISOString().slice(0, 10);
+  const titles = ['mr', 'ms', 'mrs', 'miss', ...(type === 'adult' ? ['dr'] : [])].map((v) => `<option value="${v}">${esc(t(`co.title.${v}`))}</option>`).join('');
+  return `<fieldset class="co-pax" data-pax="${i}" data-type="${esc(type)}">
+    <legend>${esc(t('co.passengerN', { n: i + 1 }))} · ${esc(t(`co.type.${type}`))}</legend>
+    <div class="fields co-grid">
+      ${field(`${p}-title`, t('co.title.label'), `<select id="${p}-title" name="title" required>${titles}</select>`)}
+      ${field(`${p}-given`, t('co.given'), `<input id="${p}-given" name="given_name" required maxlength="50" autocomplete="${i === 0 ? 'given-name' : 'off'}" dir="ltr" spellcheck="false" autocapitalize="characters">`)}
+      ${field(`${p}-family`, t('co.family'), `<input id="${p}-family" name="family_name" required maxlength="50" autocomplete="${i === 0 ? 'family-name' : 'off'}" dir="ltr" spellcheck="false" autocapitalize="characters">`)}
+      ${field(`${p}-gender`, t('co.gender'), `<select id="${p}-gender" name="gender" required><option value="" disabled selected></option><option value="m">${esc(t('co.gender.m'))}</option><option value="f">${esc(t('co.gender.f'))}</option></select>`)}
+      ${field(`${p}-born`, t('co.born'), `<input id="${p}-born" name="born_on" type="date" required max="${today}" min="1900-01-01">`)}
+    </div>
+    <div class="co-doc">
+      <div class="co-doc-h">${esc(docsRequired ? t('co.passportH') : t('co.passportOptional'))}</div>
+      <div class="fields co-grid">
+        ${field(`${p}-pp`, t('co.passport'), `<input id="${p}-pp" name="doc_number" ${docsRequired ? 'required' : ''} maxlength="20" dir="ltr" autocomplete="off" spellcheck="false" autocapitalize="characters">`)}
+        ${field(`${p}-ppc`, t('co.passportCountry'), `<select id="${p}-ppc" name="doc_country" ${docsRequired ? 'required' : ''}><option value=""></option>${countries}</select>`)}
+        ${field(`${p}-ppe`, t('co.passportExpiry'), `<input id="${p}-ppe" name="doc_expires" type="date" ${docsRequired ? 'required' : ''} min="${today}">`)}
+      </div>
+    </div>
+  </fieldset>`;
+}
+
+function setErr(id: string, msg: string | null) {
+  const el = document.getElementById(`${id}-err`);
+  const box = document.querySelector(`[data-field="${id}"]`);
+  if (!el || !box) return;
+  el.hidden = !msg; el.textContent = msg || '';
+  box.classList.toggle('invalid', !!msg);
+  const input = document.getElementById(id);
+  if (input) { if (msg) { input.setAttribute('aria-invalid', 'true'); input.setAttribute('aria-describedby', `${id}-err`); } else input.removeAttribute('aria-invalid'); }
+}
+
+export function initCheckout() {
+  const root = $('[data-checkout]')!;
+  const params = new URLSearchParams(location.search);
+  const s = params.get('s') || '', o = params.get('o') || '';
+  const show = (sel: string, on = true) => { const el = $(sel, root); if (el) el.hidden = !on; };
+  const message = (text: string, kind: 'warn' | 'err' | 'ok' = 'warn') => {
+    const el = $('[data-message]', root)!;
+    el.textContent = text; el.className = `notice ${kind}`; el.hidden = false;
+  };
+  if (params.get('cancelled')) message(t('co.cancelled'));
+  if (!/^[a-z0-9]{4,40}$/i.test(s) || !/^[a-z0-9]{4,60}$/i.test(o)) { show('[data-loading]', false); show('[data-gone]'); return; }
+
+  let quote: Quote;
+  const countryNames = (() => {
+    let dn: Intl.DisplayNames | null = null;
+    try { dn = new Intl.DisplayNames([document.documentElement.lang || 'en'], { type: 'region' }); } catch { /* old browser: codes only */ }
+    return COUNTRIES.map((c) => ({ c, n: (dn?.of(c) as string) || c })).sort((a, b) => a.n.localeCompare(b.n)).map((x) => `<option value="${x.c}">${esc(x.n)}</option>`).join('');
+  })();
+
+  const renderQuote = (q: Quote) => {
+    quote = q;
+    $('[data-trip]', root)!.innerHTML = tripHtml(q.offer);
+    $('[data-total]', root)!.textContent = moneyExact(q.sell_minor, q.currency);
+    $('[data-charged]', root)!.textContent = t('co.charged', { currency: q.currency });
+    const cond = $('[data-conditions]', root)!;
+    cond.innerHTML = q.conditions.length ? `<h3>${esc(t('co.conditions'))}</h3><ul>${q.conditions.map((c) => `<li dir="auto">${esc(c)}</li>`).join('')}</ul>` : '';
+    show('[data-test]', q.test_mode);
+    const exp = $('[data-expires]', root)!;
+    exp.hidden = !q.expires_at;
+    if (q.expires_at) exp.textContent = t('co.expires', { time: new Date(q.expires_at).toLocaleTimeString(document.documentElement.lang === 'ar' ? 'ar-SA-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit' }) });
+    const termsLink = $<HTMLAnchorElement>('[data-terms-link]', root)!;
+    // only a path on this site or an https:// page (the server checks this too)
+    if (/^\/(?![\/\\])\S*$/.test(q.terms_url)) termsLink.href = localeHref(q.terms_url);
+    else if (/^https:\/\/[^\s/?#\\]+(?:[/?#]\S*)?$/i.test(q.terms_url)) termsLink.href = q.terms_url;
+  };
+
+  const renderForm = (q: Quote) => {
+    $('[data-pax-list]', root)!.innerHTML = q.passenger_types.map((type, i) => passengerHtml(i, type, q.documents_required, countryNames)).join('');
+    show('[data-form]');
+  };
+
+  getJson<{ quote: Quote }>(`/checkout/quote?s=${encodeURIComponent(s)}&o=${encodeURIComponent(o)}`)
+    .then(({ quote: q }) => {
+      show('[data-loading]', false);
+      renderQuote(q);
+      renderForm(q);
+      show('[data-summary]');
+      if (q.price_changed) message(t('co.priceChanged', { price: moneyExact(q.sell_minor, q.currency) }));
+    })
+    .catch((e: any) => {
+      show('[data-loading]', false);
+      if (e.status === 503) { message(t('co.unavailable'), 'err'); return; }
+      show('[data-gone]');
+    });
+
+  const form = $<HTMLFormElement>('[data-form]', root)!;
+  const read = (fs: Element, name: string) => (fs.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)?.value || '').trim();
+
+  function collect(): { body: unknown; ok: boolean } {
+    let ok = true;
+    const bad = (id: string, msg: string) => { setErr(id, msg); ok = false; };
+    const passengers = [...form.querySelectorAll('[data-pax]')].map((fs) => {
+      const i = Number(fs.getAttribute('data-pax'));
+      const p = `p${i}`;
+      ['title', 'given', 'family', 'gender', 'born', 'pp', 'ppc', 'ppe'].forEach((k) => setErr(`${p}-${k}`, null));
+      const given = read(fs, 'given_name').replace(/\s+/g, ' '), family = read(fs, 'family_name').replace(/\s+/g, ' ');
+      if (!given) bad(`${p}-given`, t('co.err.required')); else if (!NAME.test(given)) bad(`${p}-given`, t('co.err.name'));
+      if (!family) bad(`${p}-family`, t('co.err.required')); else if (!NAME.test(family)) bad(`${p}-family`, t('co.err.name'));
+      const gender = read(fs, 'gender'); if (!gender) bad(`${p}-gender`, t('co.err.required'));
+      const born = read(fs, 'born_on'); if (!born) bad(`${p}-born`, t('co.err.required'));
+      const number = read(fs, 'doc_number').toUpperCase().replace(/\s+/g, ''), country = read(fs, 'doc_country'), expires = read(fs, 'doc_expires');
+      const anyDoc = !!(number || country || expires);
+      if (quote.documents_required || anyDoc) {
+        if (!number) bad(`${p}-pp`, t('co.err.required')); else if (!PASSPORT.test(number)) bad(`${p}-pp`, t('co.err.passport'));
+        if (!country) bad(`${p}-ppc`, t('co.err.required'));
+        if (!expires) bad(`${p}-ppe`, t('co.err.required'));
+      }
+      return {
+        type: fs.getAttribute('data-type'), title: read(fs, 'title'), given_name: given, family_name: family, gender, born_on: born,
+        ...(anyDoc ? { document: { type: 'passport', number, issuing_country: country, expires_on: expires } } : {}),
+      };
+    });
+    setErr('co-email', null); setErr('co-phone', null);
+    const email = read(form, 'email'), phone = read(form, 'phone').replace(/[\s()-]/g, '').replace(/^00/, '+');
+    if (!EMAIL.test(email)) bad('co-email', t('co.err.email'));
+    if (!PHONE.test(phone)) bad('co-phone', t('co.err.phone'));
+    return { ok, body: { s, o, expected: { amount_minor: quote.sell_minor, currency: quote.currency }, passengers, contact: { email, phone }, accept_terms: (form.querySelector<HTMLInputElement>('[name="accept_terms"]')!).checked, locale: document.documentElement.lang === 'ar' ? 'ar' : 'en' } };
+  }
+
+  const errBox = $('[data-error]', root)!;
+  const submit = $<HTMLButtonElement>('[data-submit]', root)!;
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    errBox.hidden = true;
+    const { ok, body } = collect();
+    const terms = form.querySelector<HTMLInputElement>('[name="accept_terms"]')!;
+    if (!ok || !terms.checked) {
+      errBox.textContent = !ok ? t('co.fix') : t('co.terms');
+      errBox.hidden = false;
+      (form.querySelector('[aria-invalid="true"]') as HTMLElement | null ?? terms).focus();
+      return;
+    }
+    submit.disabled = true;
+    const label = submit.textContent;
+    submit.textContent = t('co.paying');
+    try {
+      const r = await fetch(api('/checkout/book'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.url && j.ref && j.token) {
+        rememberBooking(j.ref, j.token);
+        location.assign(j.url);
+        return;
+      }
+      if (r.status === 409 && j.code === 'price_changed' && j.quote) {
+        renderQuote(j.quote);
+        message(t('co.priceChanged', { price: moneyExact(j.quote.sell_minor, j.quote.currency) }));
+        $('[data-summary]', root)!.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else if (r.status === 409 || r.status === 404) {
+        show('[data-gone]'); form.hidden = true;
+      } else {
+        errBox.textContent = j.error && (r.status === 422 || r.status === 400 || r.status === 503 || r.status === 429) ? (j.problems?.join(' · ') || j.error) : t('co.error');
+        errBox.hidden = false;
+      }
+    } catch {
+      errBox.textContent = t('co.error'); errBox.hidden = false;
+    }
+    submit.disabled = false;
+    submit.textContent = label;
+  });
+}

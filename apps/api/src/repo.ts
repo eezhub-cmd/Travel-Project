@@ -1,11 +1,12 @@
 /** Data access: settings, content, connectors, secrets, audit, logs. */
 import {
   checkDefinition, ConnectorDefinitionSchema, DEFAULT_RATES, GenericConnector, maskValue, TravelpayoutsAdapter, TRAVELPAYOUTS_DEFAULTS,
+  DuffelAdapter, DUFFEL_API, DUFFEL_DEFAULTS,
   PostbackSchema, DEFAULT_CONTENT, CONTENT_KEYS, type ContentKey, type ConnectorDefinition, type ProviderAdapter, type TravelpayoutsConfig,
 } from '@gracelink/core';
 import { z } from 'zod';
 export { CONTENT_KEYS, type ContentKey };
-import type { AppContext, Db } from './platform';
+import type { AppContext, Db, Env } from './platform';
 import { decryptSecret, encryptSecret, randomToken } from './security';
 
 export const now = () => Date.now();
@@ -13,8 +14,8 @@ export const now = () => Date.now();
 // ---------------- settings ----------------
 
 export const SettingsSchema = z.object({
-  defaultCurrency: z.string().regex(/^[A-Z]{3}$/).default('SAR'),
-  currencies: z.array(z.string().regex(/^[A-Z]{3}$/)).min(1).default(['SAR', 'GBP', 'USD']),
+  defaultCurrency: z.string().regex(/^[A-Z]{3}$/).default('GBP'),
+  currencies: z.array(z.string().regex(/^[A-Z]{3}$/)).min(1).default(['GBP', 'USD', 'EUR', 'SAR']),
   /** units per 1 USD. SAR peg is real (3.75); other values are placeholders until set by an admin */
   rates: z.record(z.string(), z.number().positive()).default(DEFAULT_RATES),
   searchCacheSeconds: z.number().int().min(0).max(86400).default(600),
@@ -120,13 +121,45 @@ export const BuiltinTravelpayoutsSchema = z.object({
   postback: PostbackSchema.default({ params: { subId: 'sub_id', orderId: 'action_id', amount: 'price', commission: 'profit', currency: 'currency', status: 'state' } }),
 });
 
-export function parseConnectorDefinition(row: Pick<ConnectorRow, 'kind' | 'builtin' | 'definition'>): ConnectorDefinition | z.infer<typeof BuiltinTravelpayoutsSchema> {
+/**
+ * Duffel (direct booking supplier). The API host is fixed (api.duffel.com) so a stored definition
+ * can never send the access token anywhere else.
+ */
+export const BuiltinDuffelSchema = z.object({
+  name: z.string().min(2).max(80).default(DUFFEL_DEFAULTS.name),
+  sellerName: z.string().min(2).max(60).default(DUFFEL_DEFAULTS.sellerName),
+  maxConnections: z.union([z.literal(0), z.literal(1), z.literal(2)]).default(DUFFEL_DEFAULTS.maxConnections),
+  supplierTimeoutMs: z.number().int().min(2000).max(60000).default(DUFFEL_DEFAULTS.supplierTimeoutMs),
+  offerLimit: z.number().int().min(1).max(200).default(DUFFEL_DEFAULTS.offerLimit),
+  timeoutMs: z.number().int().min(3000).max(30000).default(DUFFEL_DEFAULTS.timeoutMs),
+  cacheSeconds: z.number().int().min(0).max(1200).default(DUFFEL_DEFAULTS.cacheSeconds),
+  priority: z.number().int().min(0).max(100).default(DUFFEL_DEFAULTS.priority),
+  rateLimit: z.object({ requests: z.number().int().min(1).max(100000), perSeconds: z.number().int().min(1).max(86400) }).default(DUFFEL_DEFAULTS.rateLimit),
+  childAge: z.number().int().min(2).max(11).default(DUFFEL_DEFAULTS.childAge),
+  infantAge: z.number().int().min(0).max(1).default(DUFFEL_DEFAULTS.infantAge),
+  secrets: z.array(z.string()).default(['access_token']),
+});
+
+/** Built-in adapters an admin can add. Amadeus and Sabre join this list once their contracts and API access exist. */
+export const BUILTINS = ['travelpayouts', 'duffel'] as const;
+export type BuiltinKind = (typeof BUILTINS)[number];
+
+export function parseConnectorDefinition(row: Pick<ConnectorRow, 'kind' | 'builtin' | 'definition'>): any {
   const raw = JSON.parse(row.definition);
   if (row.kind === 'builtin' && row.builtin === 'travelpayouts') return BuiltinTravelpayoutsSchema.parse(raw);
-  return ConnectorDefinitionSchema.parse(raw);
+  if (row.kind === 'builtin' && row.builtin === 'duffel') return BuiltinDuffelSchema.parse(raw);
+  if (row.kind === 'builtin') throw new Error(`Unknown built-in adapter ${row.builtin}`);
+  return ConnectorDefinitionSchema.parse(raw) as ConnectorDefinition;
 }
 
 export function validateConnectorInput(kind: "generic" | "builtin", builtin: string | null, input: unknown, allowPrivate: boolean): { ok: boolean; errors: string[]; definition?: any } {
+  if (kind === 'builtin' && builtin === 'duffel') {
+    const r = BuiltinDuffelSchema.safeParse(input);
+    if (!r.success) return { ok: false, errors: r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`) };
+    const errs: string[] = [];
+    if (r.data.supplierTimeoutMs >= r.data.timeoutMs) errs.push('supplierTimeoutMs must be lower than timeoutMs, so Duffel answers with the offers it has before GraceLink gives up');
+    return { ok: errs.length === 0, errors: errs, definition: r.data };
+  }
   if (kind === 'builtin') {
     if (builtin !== 'travelpayouts') return { ok: false, errors: ['Unknown built-in adapter'] };
     const r = BuiltinTravelpayoutsSchema.safeParse(input);
@@ -199,8 +232,14 @@ export async function loadSecrets(app: AppContext, connectorId: string): Promise
 
 // ---------------- adapter registry ----------------
 
-export function buildAdapter(row: ConnectorRow, definitionOverride?: any): ProviderAdapter {
+/** Duffel's API host; local development only may point it at a mock (DEV_DUFFEL_BASE). */
+export function duffelBase(env?: Env): string {
+  return env?.ENVIRONMENT === 'development' && env.DEV_DUFFEL_BASE ? env.DEV_DUFFEL_BASE.replace(/\/$/, '') : DUFFEL_API;
+}
+
+export function buildAdapter(row: Pick<ConnectorRow, 'id' | 'kind' | 'builtin' | 'definition'>, definitionOverride?: any, env?: Env): ProviderAdapter {
   const def = definitionOverride ?? parseConnectorDefinition(row);
+  if (row.kind === 'builtin' && row.builtin === 'duffel') return new DuffelAdapter(row.id, { ...DUFFEL_DEFAULTS, ...def }, duffelBase(env));
   if (row.kind === 'builtin' && row.builtin === 'travelpayouts') {
     const cfg: TravelpayoutsConfig = { ...TRAVELPAYOUTS_DEFAULTS, ...def, liveSearch: { ...TRAVELPAYOUTS_DEFAULTS.liveSearch, ...def.liveSearch } };
     return new TravelpayoutsAdapter(row.id, cfg, def.name);
@@ -215,5 +254,7 @@ export function postbackConfig(row: ConnectorRow) {
 
 export function adapterLimits(adapter: ProviderAdapter): { maxBytes: number; retries: number } {
   if (adapter instanceof GenericConnector) return { maxBytes: adapter.def.limits.maxResponseBytes, retries: adapter.def.limits.retries };
+  // Duffel: never retry (an order or cancellation must not be sent twice); offer lists can be large
+  if (adapter instanceof DuffelAdapter) return { maxBytes: 8_000_000, retries: 0 };
   return { maxBytes: 3_000_000, retries: 1 };
 }

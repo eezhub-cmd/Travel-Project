@@ -1,0 +1,31 @@
+---
+/** The customer's booking page (link in the confirmation email). Filled in by scripts/booking.ts. */
+import Base from '../layouts/Base.astro';
+import { makeT, type Locale } from '../lib/i18n';
+import { getContent } from '../lib/build-data';
+
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const content = await getContent();
+const t = makeT(locale, content.translations?.[locale] || {});
+---
+<Base locale={locale} path="/booking/" title={t('bk.title')} noindex solidHeader>
+  <section class="block container booking" data-booking>
+    <h1>{t('bk.title')}</h1>
+    <p class="notice ok" data-paid hidden role="status">{t('bk.thanks')}</p>
+    <form class="co-card bk-find" data-find novalidate>
+      <h2>{t('bk.find')}</h2>
+      <div class="fields co-grid">
+        <div class="field"><label for="bk-ref">{t('bk.ref')}</label><input id="bk-ref" name="ref" dir="ltr" required maxlength="10" autocapitalize="characters" spellcheck="false" placeholder="GL…" /></div>
+        <div class="field"><label for="bk-email">{t('bk.email')}</label><input id="bk-email" name="email" type="email" dir="ltr" autocomplete="email" required maxlength="200" /></div>
+      </div>
+      <p class="form-error" role="alert" data-find-error hidden></p>
+      <button class="btn btn-gold" type="submit">{t('bk.lookup')}</button>
+    </form>
+    <div class="bk-view" data-view hidden aria-live="polite"></div>
+  </section>
+  <script>
+    import { initBooking } from '../scripts/booking';
+    initBooking();
+  </script>
+</Base>

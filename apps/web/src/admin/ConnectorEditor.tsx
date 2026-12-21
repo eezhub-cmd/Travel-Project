@@ -9,6 +9,7 @@ import { Area, Badge, ErrorBox, Field, HealthBadge, Num, Select, Text, Toggle, d
 import { SampleForm, TestResult, defaultSample, sampleToQuery, type SampleQuery } from './TestPanel';
 import { jsonFieldPath, jsonItemsPath, xmlFieldPath, xmlItemsPath } from './paths';
 import TravelpayoutsForm from './TravelpayoutsForm';
+import DuffelForm from './DuffelForm';
 
 const STEPS = [
   ['basics', '1 · Basics'], ['auth', '2 · Auth & secrets'], ['request', '3 · Request'], ['mapping', '4 · Test & map'],
@@ -309,6 +310,7 @@ export default function ConnectorEditor({ id, user, tab }: { id: string; user: U
 
   if (load.error && !def) return <ErrorBox error={load.error} />;
   if (!meta || !def || (!isNew && !conn)) return <p class="muted">Loading…</p>;
+  if (conn?.kind === 'builtin' && conn.builtin === 'duffel') return <DuffelForm conn={conn} meta={meta} user={user} onSaved={reload} />;
   if (conn?.kind === 'builtin') return <TravelpayoutsForm conn={conn} meta={meta} user={user} onSaved={reload} />;
 
   const vars: string[] = meta.variables;

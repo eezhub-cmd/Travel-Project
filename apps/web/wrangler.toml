@@ -6,9 +6,3 @@ compatibility_date = "2025-11-01"
 [[services]]
 binding = "API"
 service = "gracelink-api"
-
-# Preview deployments (every branch except the production branch) are the test site:
-# they talk to the staging API and its separate database, never to production.
-[[env.preview.services]]
-binding = "API"
-service = "gracelink-api-staging"

@@ -16,15 +16,7 @@ import { now } from './repo';
 export const TAMREER_SECRETS = { appId: 'tamreer_app_id', appKey: 'tamreer_app_key' } as const;
 const aad = (name: string) => `app:${name}`;
 
-export async function setAppSecret(app: AppContext, name: string, value: string, userId: string) {
-  const ct = await encryptSecret(value, app.env.ENCRYPTION_KEY, aad(name));
-  await app.db.run('INSERT INTO app_secrets(name,ciphertext,hint,updated_by,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET ciphertext=excluded.ciphertext, hint=excluded.hint, updated_by=excluded.updated_by, updated_at=excluded.updated_at',
-    name, ct, maskValue(value), userId, now());
-}
-
-export async function deleteAppSecret(db: Db, name: string) {
-  await db.run('DELETE FROM app_secrets WHERE name=?', name);
-}
+export { deleteAppSecret, setAppSecret } from './app-secrets';
 
 export async function tamreerHints(db: Db): Promise<{ appId: string | null; appKey: string | null }> {
   const rows = await db.all<{ name: string; hint: string }>('SELECT name, hint FROM app_secrets WHERE name IN (?,?)', TAMREER_SECRETS.appId, TAMREER_SECRETS.appKey);

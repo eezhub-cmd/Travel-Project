@@ -65,6 +65,14 @@ export interface Env {
   DEV_ALLOW_PRIVATE_NETWORK?: string;
   /** local development only: send Tamreer calls to the mock server, e.g. http://localhost:8790 */
   DEV_TAMREER_BASE?: string;
+  /** local development only: send Duffel calls to a mock server */
+  DEV_DUFFEL_BASE?: string;
+  /** local development only: send Stripe calls to a mock server */
+  DEV_STRIPE_BASE?: string;
+  /** optional Cloudflare Email Service binding for booking confirmations (send_email) */
+  EMAIL?: { send(message: unknown): Promise<unknown> };
+  /** sender address for booking emails, on a domain set up for Cloudflare Email Service */
+  EMAIL_FROM?: string;
 }
 
 /** Everything a request handler needs, independent of the runtime. */
