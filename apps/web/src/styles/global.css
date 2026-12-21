@@ -128,6 +128,7 @@ button, input, select { font: inherit; color: inherit; }
   -webkit-backdrop-filter: blur(12px) saturate(1.3); backdrop-filter: blur(12px) saturate(1.3);
   box-shadow: var(--pane-shadow); }
 .tab-link { text-decoration: none; }
+.tab-ico { flex: none; opacity: .9; }
 .tabs button, .tab-link { flex: none; padding: .35rem .8rem; border-radius: 999px; font-weight: 600; font-size: .9rem; cursor: pointer; display: inline-flex; gap: .4rem; align-items: center; }
 .tabs button:hover, .tab-link:hover, .chip:hover, .swap:hover { background: var(--pane-hover); }
 .tabs button[aria-selected="true"], .chip[aria-pressed="true"], .chip.on { background: var(--chip-on-bg); border-color: var(--chip-on-edge); color: var(--chip-on-ink);
