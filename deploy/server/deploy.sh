@@ -11,7 +11,10 @@ docker compose version >/dev/null 2>&1 || { echo "The Docker Compose plugin is m
 
 if [[ "${1:-}" != "--no-pull" ]] && git -C ../.. rev-parse --git-dir >/dev/null 2>&1; then
   echo "Getting the latest code..."
-  git -C ../.. pull --ff-only
+  # run git as the owner of the checkout (git refuses a repository owned by someone else, e.g. under sudo)
+  owner="$(stat -c %U ../.. 2>/dev/null || echo "$USER")"
+  if [[ $EUID -eq 0 && "$owner" != root ]]; then sudo -u "$owner" git -C ../.. pull --ff-only
+  else git -C ../.. pull --ff-only; fi
 fi
 
 echo "Building and starting (the first build takes a few minutes)..."
