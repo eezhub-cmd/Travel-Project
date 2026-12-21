@@ -1,7 +1,7 @@
 /**
  * Home page opening (components/Journey.astro). While the section is pinned, the scroll position
  * moves the space scene (scripts/space-scene.ts): sunrise over the edge of the Earth, the Sun
- * swinging round to light Arabia, then a dive down into the blue sky. After the last chapter
+ * swinging round to light Arabia, then a dive down through sunset into the night sky. After the last chapter
  * comes the landing: the picture stays still and slides up to fill the top half, and the search
  * box, which follows the section, rises into the lower half. The jet appears far off in the sky
  * once the camera is below the clouds and glides down, growing, to land on the runway along the
@@ -90,7 +90,7 @@ export function initJourney(root: HTMLElement): void {
     if (bar) bar.style.transform = `scaleX(${story})`;
     // the picture shows through behind the glass search box, down to where the slid-up picture ends
     if (landing) landing.style.setProperty('--reveal', `${Math.max(0, stage.getBoundingClientRect().bottom - landing.getBoundingClientRect().top).toFixed(0)}px`);
-    // the dark veil that keeps the text readable over space lifts as the camera comes down into the blue sky
+    // the dark veil that keeps the text readable over space lifts as the camera comes down into the sky
     root.style.setProperty('--veil', (land > 0 ? 0.15 : 1 - 0.65 * Math.min(1, Math.max(0, (story - 0.66) / 0.2))).toFixed(3));
     // the jet: from far off in the sky, once below the clouds, down to the runway, measured in screens of scroll
     const flown = (story - JET_FROM) * screens + land * LANDING;

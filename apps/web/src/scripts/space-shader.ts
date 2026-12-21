@@ -45,6 +45,9 @@ const vec3 SKY_BLUE = vec3(0.30, 0.55, 1.0);
 const vec3 SUNSET = vec3(1.0, 0.45, 0.16);
 const vec3 ZENITH = vec3(0.02, 0.11, 0.56);
 const vec3 HORIZON = vec3(0.5, 0.72, 1.0);
+const vec3 NIGHT_ZENITH = vec3(0.004, 0.008, 0.03);
+const vec3 NIGHT_HORIZON = vec3(0.03, 0.045, 0.1);
+const vec3 CITY_GLOW = vec3(0.12, 0.065, 0.03); // the lights of the city below, on the haze and the clouds
 
 float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec2 hash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
@@ -113,7 +116,11 @@ vec3 stars(vec3 rd, float pixelAngle) {
   return tint * bright * core;
 }
 
-// the sky seen from inside the atmosphere: deep blue overhead, pale at the horizon, bright round the Sun
+// how much daylight there is where the camera is: 1 with the Sun well up, 0 at night
+float daylight(vec3 up) { return smoothstep(-0.12, 0.2, dot(up, uSun)); }
+
+// the sky seen from inside the atmosphere: deep blue overhead, pale at the horizon, bright round the Sun;
+// at night a deep navy, with the city's glow low down
 vec3 skyFrom(vec3 rd, vec3 up, float alt) {
   float dip = sqrt(max(2.0 * alt, 0.0));               // how far below level the horizon lies
   float e = max(dot(rd, up) + dip, 0.0);
@@ -122,7 +129,9 @@ vec3 skyFrom(vec3 rd, vec3 up, float alt) {
   c += vec3(1.0, 0.86, 0.62) * (pow(mu, 6.0) * 0.35 + pow(mu, 60.0) * 0.6);
   float sunUp = dot(up, uSun);
   c = mix(c, c * vec3(1.0, 0.7, 0.5), (1.0 - smoothstep(0.0, 0.3, sunUp)) * exp(-e * 6.0)); // warmer when the Sun is low
-  return c * mix(0.02, 1.0, smoothstep(-0.12, 0.2, sunUp));
+  float day = smoothstep(-0.12, 0.2, sunUp);
+  vec3 night = mix(NIGHT_HORIZON, NIGHT_ZENITH, 1.0 - exp(-e * 5.0)) + CITY_GLOW * exp(-e * 9.0) * smoothstep(0.004, 0.0004, alt);
+  return mix(night, c, day);
 }
 
 vec3 sunGlow(vec3 rd, float sunVis) {
@@ -198,11 +207,16 @@ void main() {
     col = surf;
   } else {
     col = stars(rd, pixelAngle) * (1.0 - inside);
-    if (inside > 0.0) col = mix(col, skyFrom(rd, up, alt), inside);
+    if (inside > 0.0) {
+      col = mix(col, skyFrom(rd, up, alt), inside);
+      // at night the stars come out inside the atmosphere too, fading towards the horizon's haze
+      float e = max(dot(rd, up) + sqrt(max(2.0 * alt, 0.0)), 0.0);
+      col += stars(rd, pixelAngle) * inside * (1.0 - daylight(up)) * 0.8 * smoothstep(0.0, 0.25, e);
+    }
   }
 
   // low down: a layer of small clouds, too fine for the cloud map. From above it is a bright deck;
-  // from below, a cloudy sky; passing through it, everything turns white.
+  // from below, a cloudy sky; passing through it, everything turns white (dark grey at night).
   if (inside > 0.01) {
     float rc = 1.0 + CLOUD_ALT;
     float b = dot(-uEarth, rd);
@@ -218,15 +232,21 @@ void main() {
       float cov = smoothstep(0.47 - w, 0.6 + w * 0.5, puff);
       float lit = smoothstep(-0.05, 0.3, dot(nc, uSun));
       float thick = smoothstep(0.5, 0.85, puff);
-      vec3 cloudCol;
-      if (alt > CLOUD_ALT) cloudCol = mix(vec3(0.62, 0.7, 0.85), SUN_COLOR * 1.15, thick) * lit;
-      else cloudCol = mix(SUN_COLOR * 1.1, vec3(0.5, 0.55, 0.66), thick) * mix(0.25, 1.0, lit)
-                    + SUN_COLOR * pow(max(dot(rd, uSun), 0.0), 8.0) * (1.0 - thick) * 0.6; // bright edges towards the Sun
+      vec3 cloudCol, nightCol;
+      if (alt > CLOUD_ALT) {
+        cloudCol = mix(vec3(0.62, 0.7, 0.85), SUN_COLOR * 1.15, thick) * lit;
+        nightCol = mix(vec3(0.03, 0.04, 0.07), vec3(0.06, 0.07, 0.11), thick);           // dark tops, starlit
+      } else {
+        cloudCol = mix(SUN_COLOR * 1.1, vec3(0.5, 0.55, 0.66), thick) * mix(0.25, 1.0, lit)
+                 + SUN_COLOR * pow(max(dot(rd, uSun), 0.0), 8.0) * (1.0 - thick) * 0.6; // bright edges towards the Sun
+        nightCol = mix(CITY_GLOW * 0.6 + vec3(0.03, 0.04, 0.08), vec3(0.018, 0.024, 0.05), thick); // warm undersides, lit by the city
+      }
+      cloudCol = mix(nightCol, cloudCol, daylight(up));
       cloudCol = mix(cloudCol, skyFrom(rd, up, alt), (1.0 - exp(-tC * 30.0)) * 0.85);
       col = mix(col, cloudCol, cov * inside);
     }
     float within = 1.0 - smoothstep(0.0, CLOUD_ALT * 0.35, abs(alt - CLOUD_ALT));
-    col = mix(col, vec3(0.86, 0.89, 0.93) * mix(0.3, 1.0, smoothstep(-0.1, 0.2, dot(up, uSun))), within);
+    col = mix(col, mix(vec3(0.07, 0.065, 0.08), vec3(0.86, 0.89, 0.93), daylight(up)), within);
   }
 
   // atmosphere glow around the edge of the Earth, seen from space

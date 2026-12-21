@@ -2,7 +2,7 @@
  * The home page's space scene: a close-up of the Earth as the visitor scrolls (driven by
  * scripts/journey.ts). The Sun rises over its edge, swings round to light Arabia, and the camera
  * dives down through the atmosphere and the clouds to the ground by the runway, looking up into a
- * cloudy sky, where the jet comes in to land. Drawn live with WebGL2 by
+ * starry night sky with clouds (the Sun sets during the dive), where the jet comes in to land. Drawn live with WebGL2 by
  * one shader (space-shader.ts), so it stays sharp at every screen size and pixel density.
  *
  * Keeping it fast:
@@ -41,7 +41,7 @@ const WIND: [number, number] = [0.8e-5, 0.3e-5];
 // (about 2.5 km up) to the ground by the runway, about 16 m up.
 // x: Earth's centre across the screen, as a share of half the screen width; top: the highest point
 // of the Earth (the horizon, once close), as a share of half the screen height. At the end the
-// horizon is below the bottom of the screen: the camera looks up into a cloudy sky.
+// horizon is below the bottom of the screen: the camera looks up into the night sky.
 // One set for wide screens and one for tall ones, blended in between.
 const WIDE = {
   x: [[0, 0.3], [0.25, 0.36], [0.47, 0.2], [0.62, 0.04], [0.74, 0], [1, 0]] as Keys,
@@ -59,9 +59,10 @@ const LAT: Keys = [[0, -14], [0.25, -2], [0.47, 14], [0.74, 24.7]];
 const ROLL: Keys = [[0, -8], [0.74, -18]];
 // The Sun: first just behind the edge of the Earth (sunrise), measured in Earth's apparent radius,
 // then swinging round to light the face of the Earth, measured in degrees from straight behind it.
-// At the end it stands about 38° above the horizon, ahead and to the left, out of the picture.
+// During the dive it sets again: the camera comes down through dusk into the night over Riyadh,
+// with the Sun about 50° below the horizon at the end.
 const SUN_EDGE: Keys = [[0, 0.993], [0.1, 1.1], [0.23, 2.2]];
-const SUN_ANGLE: Keys = [[0.21, 20], [0.34, 62], [0.45, 100], [0.6, 118], [0.74, 128]];
+const SUN_ANGLE: Keys = [[0.21, 20], [0.34, 62], [0.45, 100], [0.58, 112], [0.7, 88], [0.8, 58], [0.9, 42]];
 const SUN_AROUND: Keys = [[0, 0], [0.15, -10], [0.3, -70], [0.45, -90], [0.74, -60]];
 const EXPOSURE: Keys = [[0, 1.15], [0.27, 1], [1, 1]];
 
