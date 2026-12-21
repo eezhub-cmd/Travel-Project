@@ -17,8 +17,6 @@ const widgets = (content.widgets || []).filter((w: any) => w.active !== false &&
   <!-- the rest of the page rises over the opening's last picture (see Journey.astro) -->
   <div class="journey-landing" data-header-until>
   <div class="container search-wrap" id="search">
-    <!-- the jet comes down out of the sky and lands on the runway along the top of the search box, then stays (flown by scripts/journey.ts) -->
-    <div class="landing-jet" aria-hidden="true"><img src="/brand/jet-640.webp" srcset="/brand/jet-640.webp 640w, /brand/jet-1200.webp 1200w" sizes="(min-width: 762px) 640px, 84vw" width="1200" height="440" alt="" decoding="async" /></div>
     <SearchForm locale={locale} />
   </div>
 

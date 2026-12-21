@@ -2,7 +2,7 @@
  * The home page's space scene: a close-up of the Earth as the visitor scrolls (driven by
  * scripts/journey.ts). The Sun rises over its edge, swings round to light Arabia, and the camera
  * dives down through the atmosphere and the clouds to the ground by the runway, looking up into a
- * starry night sky with clouds (the Sun sets during the dive), where the jet comes in to land. Drawn live with WebGL2 by
+ * sky with clouds: blue by day; by night the Sun sets during the dive into a starry sky. Drawn live with WebGL2 by
  * one shader (space-shader.ts), so it stays sharp at every screen size and pixel density.
  *
  * Keeping it fast:
@@ -53,16 +53,18 @@ const TALL = {
   top: [[0, -0.185], [0.25, 0.02], [0.47, 0.15], [0.62, 0.05], [0.74, -0.25], [0.84, -0.4], [0.92, -0.7], [1, -1.1]] as Keys,
   height: [[0, 0.41], [0.25, 0.618], [0.47, 0.25], [0.62, -1.1], [0.74, -2.52], [0.84, -3.15], [0.92, -3.7], [1, -5.6]] as Keys,
 };
-// The point under the camera moves from the Mediterranean night to Riyadh, where the jet lands.
+// The point under the camera moves from the Mediterranean night to Riyadh.
 const LON: Keys = [[0, 28], [0.25, 34], [0.47, 42], [0.74, 46.7]];
 const LAT: Keys = [[0, -14], [0.25, -2], [0.47, 14], [0.74, 24.7]];
 const ROLL: Keys = [[0, -8], [0.74, -18]];
 // The Sun: first just behind the edge of the Earth (sunrise), measured in Earth's apparent radius,
 // then swinging round to light the face of the Earth, measured in degrees from straight behind it.
-// During the dive it sets again: the camera comes down through dusk into the night over Riyadh,
-// with the Sun about 50° below the horizon at the end.
+// By day it ends about 38° above the horizon, ahead and to the left, out of the picture. By night
+// (the visitor's own time, see setNight) it sets again during the dive: the camera comes down
+// through dusk into the night over Riyadh, with the Sun about 50° below the horizon at the end.
 const SUN_EDGE: Keys = [[0, 0.993], [0.1, 1.1], [0.23, 2.2]];
-const SUN_ANGLE: Keys = [[0.21, 20], [0.34, 62], [0.45, 100], [0.58, 112], [0.7, 88], [0.8, 58], [0.9, 42]];
+const SUN_ANGLE_DAY: Keys = [[0.21, 20], [0.34, 62], [0.45, 100], [0.6, 118], [0.74, 128]];
+const SUN_ANGLE_NIGHT: Keys = [[0.21, 20], [0.34, 62], [0.45, 100], [0.58, 112], [0.7, 88], [0.8, 58], [0.9, 42]];
 const SUN_AROUND: Keys = [[0, 0], [0.15, -10], [0.3, -70], [0.45, -90], [0.74, -60]];
 const EXPOSURE: Keys = [[0, 1.15], [0.27, 1], [1, 1]];
 
@@ -121,7 +123,7 @@ interface Frame {
 }
 
 /** Everything the shader needs for scroll position t on a screen of aspect ratio w/h. */
-function frameAt(t: number, aspect: number, spin = 0): Frame {
+function frameAt(t: number, aspect: number, spin = 0, night = 0): Frame {
   const halfW = Math.max(aspect, 1), halfH = Math.max(1 / aspect, 1);
   const wide = smooth(0.8, 1.25, aspect);
   const mix = (a: Keys, b: Keys) => track(b, t) + (track(a, t) - track(b, t)) * wide;
@@ -139,7 +141,8 @@ function frameAt(t: number, aspect: number, spin = 0): Frame {
 
   // the Sun, around the line from the camera through the Earth's centre
   const edge = track(SUN_EDGE, Math.min(t, 0.23)) * alpha;
-  const phi = edge + (track(SUN_ANGLE, t) * DEG - edge) * smooth(0.21, 0.34, t);
+  const angle = track(SUN_ANGLE_DAY, t) + (track(SUN_ANGLE_NIGHT, t) - track(SUN_ANGLE_DAY, t)) * night;
+  const phi = edge + (angle * DEG - edge) * smooth(0.21, 0.34, t);
   const rightT = norm(cross(dirC, [0, 1, 0]));
   const upT = cross(rightT, dirC);
   const beta = track(SUN_AROUND, t) * DEG;
@@ -174,12 +177,16 @@ export interface SpaceOptions {
   onReady?: () => void;
   /** Load the sharpest maps the device can hold, whatever the screen (used to make the still images). */
   best?: boolean;
+  /** End the dive in the night sky rather than the day sky. */
+  night?: boolean;
 }
 
 export interface SpaceScene {
   /** Scroll position through the story, 0..1. The picture eases towards it. */
   setProgress(t: number, immediate?: boolean): void;
   setVisible(visible: boolean): void;
+  /** Day or night sky at the end of the dive; changes over a couple of seconds. */
+  setNight(night: boolean): void;
   /** Resolves when the sharpest maps chosen for this screen are in use. */
   sharp: Promise<void>;
 }
@@ -233,6 +240,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
   let target = 0, shown = 0, visible = true, ready = false, raf = 0, last = 0, lastDraw = 0;
   let spin = 0;                          // degrees the Earth has turned since the scene started
   let breeze = 0;                        // seconds the low clouds have drifted
+  let night = opts.night ? 1 : 0, nightTarget = night; // 0 day sky, 1 night sky
   const spinning = !opts.best;           // the stills show the opening exactly
   let quality = 1;                       // steps down if frames take too long
   const slow: number[] = [];
@@ -252,7 +260,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
   const draw = () => {
     const w = canvas.width, h = canvas.height;
     gl.viewport(0, 0, w, h);
-    const fr = frameAt(shown, aspect, spin);
+    const fr = frameAt(shown, aspect, spin, night);
     gl.uniform2f(U.res, w, h);
     gl.uniform1f(U.halfMin, Math.min(w, h) / 2);
     gl.uniform3fv(U.earth, fr.earth);
@@ -288,13 +296,16 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     const drift = spinning ? smooth(0.55, 0.65, shown) : 0;
     breeze += drift * dt;
     const idling = rate > 0 || drift > 0;
+    // day turning to night, or back: over a couple of seconds
+    const fading = night !== nightTarget;
+    if (fading) { const gap = nightTarget - night; night = Math.abs(gap) < 0.002 ? nightTarget : night + gap * (1 - Math.exp(-dt / 0.8)); }
     if (moving) {
       const gap = target - shown;
       shown = Math.abs(gap) < 1e-4 ? target : shown + gap * (1 - Math.exp(-dt / 0.12));
     }
     // only the slow spin or the clouds move: about 30 frames a second is plenty
-    if (moving || (idling && now - lastDraw >= IDLE_FRAME)) { draw(); lastDraw = now; }
-    if (idling || shown !== target) raf = requestAnimationFrame(tick);
+    if (moving || fading || (idling && now - lastDraw >= IDLE_FRAME)) { draw(); lastDraw = now; }
+    if (idling || fading || shown !== target) raf = requestAnimationFrame(tick);
     else last = 0;
   };
   const kick = () => { if (!raf && ready && visible) raf = requestAnimationFrame(tick); };
@@ -352,6 +363,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
       kick();
     },
     setVisible(v) { visible = v; last = 0; if (v) { if (ready) draw(); kick(); } },
+    setNight(n) { nightTarget = n ? 1 : 0; kick(); },
     sharp: sharp.then(() => undefined, () => undefined),
   };
 }

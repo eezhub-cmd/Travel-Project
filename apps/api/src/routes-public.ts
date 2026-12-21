@@ -88,6 +88,18 @@ async function loadVisaSetup(app: AppContext) {
   return p.success ? p.data : VisaSetupSchema.parse({});
 }
 
+/**
+ * The visitor's approximate location, so the site can tell whether the Sun is up where they are
+ * (day or night theme). On Cloudflare it comes from the request's IP geolocation (request.cf);
+ * elsewhere it is unknown and the site falls back to the visitor's time zone. Nothing is stored.
+ */
+publicRoutes.get('/geo', (c) => {
+  const cf = (c.req.raw as Request & { cf?: Record<string, unknown> }).cf || {};
+  const num = (v: unknown) => { const n = typeof v === 'string' ? parseFloat(v) : typeof v === 'number' ? v : NaN; return Number.isFinite(n) ? Math.round(n * 10) / 10 : null; };
+  c.header('cache-control', 'private, no-store');
+  return c.json({ lat: num(cf.latitude), lon: num(cf.longitude), timezone: typeof cf.timezone === 'string' ? cf.timezone : null });
+});
+
 publicRoutes.get('/visa', async (c) => {
   const app = c.get('app');
   const cfg = await loadVisaSetup(app);

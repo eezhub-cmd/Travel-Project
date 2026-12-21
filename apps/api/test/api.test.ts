@@ -88,6 +88,13 @@ beforeAll(async () => {
 });
 
 describe('admin security', () => {
+  it('answers the location question without a location where Cloudflare gives none', async () => {
+    const r = await app.request('/api/geo');
+    expect(r.status).toBe(200);
+    expect(r.headers.get('cache-control')).toContain('no-store');
+    expect(await r.json()).toEqual({ lat: null, lon: null, timezone: null });
+  });
+
   it('rejects setup twice, bad logins and missing CSRF', async () => {
     expect((await call('POST', '/api/admin/setup', { setupToken: 'setup-123', email: 'x@y.z', password: 'another long password' })).status).toBe(409);
     expect((await call('POST', '/api/admin/login', { email: 'owner@gracelink.example', password: 'wrong' }, { auth: false })).status).toBe(401);
