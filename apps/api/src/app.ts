@@ -38,7 +38,8 @@ export function createApp(getApp: (c: any) => AppContext) {
     c.header('x-frame-options', 'DENY');
     c.header('referrer-policy', c.res.headers.get('referrer-policy') || 'strict-origin-when-cross-origin');
     c.header('strict-transport-security', 'max-age=31536000; includeSubDomains');
-    c.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'");
+    // a route that serves HTML (e.g. an invoice) sets its own, still restrictive, policy
+    if (!c.res.headers.get('content-security-policy')) c.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'");
   });
 
   // Cross-origin access only for explicitly configured site origins (same-origin via the Pages proxy needs none).

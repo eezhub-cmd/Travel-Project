@@ -462,7 +462,7 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .co-main .consent { display: flex; gap: .55rem; align-items: flex-start; font-size: .92rem; }
 .co-main .consent input { margin-top: .25rem; accent-color: var(--accent); width: 1.05rem; height: 1.05rem; flex: none; }
 .co-main .form-error, .booking .form-error { color: var(--err-ink); background: var(--err-bg); border-radius: 10px; padding: .6rem .8rem; margin: 0; }
-.co-side { position: sticky; top: 5.5rem; }
+.co-side { order: -1; } /* phones: see the trip and price before the form */
 .co-leg { padding: .5rem 0; border-top: 1px dashed var(--line); }
 .co-leg:first-of-type { border-top: 0; }
 .co-leg-h { font-size: .8rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
@@ -496,4 +496,5 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 }
 @media (min-width: 980px) {
   .co-layout { grid-template-columns: minmax(0, 1fr) 360px; }
+  .co-side { order: 0; position: sticky; top: 5.5rem; }
 }

@@ -25,7 +25,7 @@ const COUNTRIES = ('AD AE AF AG AI AL AM AO AR AS AT AU AW AZ BA BB BD BE BF BG 
 const $ = <T extends Element = HTMLElement>(s: string, root: ParentNode = document) => root.querySelector<T>(s);
 
 export function moneyExact(minor: number, currency: string): string {
-  return new Intl.NumberFormat(document.documentElement.lang === 'ar' ? 'ar-SA-u-nu-latn' : 'en-GB', { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(minor / 100);
+  return new Intl.NumberFormat(document.documentElement.lang === 'ar' ? 'ar-SA-u-nu-latn' : 'en-GB', { style: 'currency', currency, currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(minor / 100);
 }
 
 /** Bookings made in this browser: ref → access token (lets the customer reopen the booking page). */
@@ -54,7 +54,7 @@ export function tripHtml(o: NormalizedOffer) {
   return `<div class="airline">${o.airline ? `<img src="https://pics.avs.io/56/56/${encodeURIComponent(o.airline)}.png" width="28" height="28" alt="" loading="lazy" onerror="this.remove()">` : ''}<span>${esc(o.airline_name || o.airline || '')}</span>${o.flight_number ? `<span class="muted">${esc(o.flight_number)}</span>` : ''}</div>
     ${legHtml(t('co.outbound'), o.depart_at, o.arrive_at, o.origin, o.destination, o.duration, o.stops)}
     ${legHtml(t('co.return'), o.return_depart_at, o.return_arrive_at, o.destination, o.origin, o.return_duration, o.return_stops)}
-    ${o.baggage ? `<p class="muted">${esc(t('results.baggage'))}: ${esc(o.baggage)}</p>` : ''}`;
+    ${o.baggage ? `<p class="muted">${esc(t('results.baggage'))}: <bdi>${esc(o.baggage)}</bdi></p>` : ''}`;
 }
 
 function field(id: string, label: string, input: string, hint = '') {
@@ -75,7 +75,7 @@ function passengerHtml(i: number, type: string, docsRequired: boolean, countries
       ${field(`${p}-born`, t('co.born'), `<input id="${p}-born" name="born_on" type="date" required max="${today}" min="1900-01-01">`)}
     </div>
     <div class="co-doc">
-      <div class="co-doc-h">${esc(docsRequired ? t('co.passport') : t('co.passportOptional'))}</div>
+      <div class="co-doc-h">${esc(docsRequired ? t('co.passportH') : t('co.passportOptional'))}</div>
       <div class="fields co-grid">
         ${field(`${p}-pp`, t('co.passport'), `<input id="${p}-pp" name="doc_number" ${docsRequired ? 'required' : ''} maxlength="20" dir="ltr" autocomplete="off" spellcheck="false" autocapitalize="characters">`)}
         ${field(`${p}-ppc`, t('co.passportCountry'), `<select id="${p}-ppc" name="doc_country" ${docsRequired ? 'required' : ''}><option value=""></option>${countries}</select>`)}
@@ -120,7 +120,7 @@ export function initCheckout() {
     $('[data-total]', root)!.textContent = moneyExact(q.sell_minor, q.currency);
     $('[data-charged]', root)!.textContent = t('co.charged', { currency: q.currency });
     const cond = $('[data-conditions]', root)!;
-    cond.innerHTML = q.conditions.length ? `<h3>${esc(t('co.conditions'))}</h3><ul>${q.conditions.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : '';
+    cond.innerHTML = q.conditions.length ? `<h3>${esc(t('co.conditions'))}</h3><ul>${q.conditions.map((c) => `<li dir="auto">${esc(c)}</li>`).join('')}</ul>` : '';
     show('[data-test]', q.test_mode);
     const exp = $('[data-expires]', root)!;
     exp.hidden = !q.expires_at;

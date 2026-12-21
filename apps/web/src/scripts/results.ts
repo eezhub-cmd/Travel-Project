@@ -117,7 +117,7 @@ function flightCard(o: NormalizedOffer) {
       <div class="airline">${logo}<span>${esc(o.airline_name || o.airline || '')}</span>${o.flight_number ? `<span class="c" style="color:var(--muted);font-weight:500">${esc(o.flight_number)}</span>` : ''}</div>
       ${itin(o.depart_at, o.arrive_at, o.origin, o.destination, o.duration, o.stops)}
       ${o.return_depart_at ? itin(o.return_depart_at, o.return_arrive_at, o.destination, o.origin, o.return_duration, o.return_stops) : ''}
-      ${o.baggage || o.own_booking?.note ? `<p class="own-info">${o.baggage ? `<span>${esc(t('results.baggage'))}: ${esc(o.baggage)}</span>` : ''}${o.own_booking?.note ? `<span>${esc(o.own_booking.note)}</span>` : ''}</p>` : ''}
+      ${o.baggage || o.own_booking?.note ? `<p class="own-info">${o.baggage ? `<span>${esc(t('results.baggage'))}: <bdi>${esc(o.baggage)}</bdi></span>` : ''}${o.own_booking?.note ? `<span>${esc(o.own_booking.note)}</span>` : ''}</p>` : ''}
     </div>
     ${sideHtml(o)}
   </article>`;

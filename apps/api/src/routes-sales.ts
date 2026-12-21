@@ -112,6 +112,7 @@ salesRoutes.put('/selling', role('manager'), async (c) => {
   if (!p.success) return c.json({ error: 'Invalid selling setup', issues: issues(p.error) }, 400);
   const ids = p.data.markupRules.map((r) => r.id);
   if (new Set(ids).size !== ids.length) return c.json({ error: 'Pricing rule ids must be unique' }, 400);
+  if (p.data.vat.treatment !== 'none' && p.data.vat.showOnInvoice && !p.data.company.vatNumber.trim()) return c.json({ error: 'Add the company VAT registration number before showing VAT on invoices' }, 400);
   if (p.data.enabled && !(await stripeStatus(app)).ready) return c.json({ error: 'Set up card payments (Admin → Payments) before switching online booking on' }, 400);
   await saveSellSetup(app.db, p.data);
   await audit(app.db, c.get('user'), 'selling.updated', 'settings', 'selling', { enabled: p.data.enabled, rules: p.data.markupRules.length, vat: p.data.vat.treatment }, null);
@@ -142,7 +143,7 @@ async function bookingDetail(app: AppContext, b: BookingRow, role: Role) {
     app.db.all('SELECT at, actor, type, message FROM booking_events WHERE booking_id=? ORDER BY id', b.id),
     app.db.all('SELECT id, kind, status, amount_minor, currency, provider_ref, fee_minor, reason, created_by, created_at FROM payments WHERE booking_id=? ORDER BY created_at', b.id),
     app.db.all('SELECT id, number, kind, issued_on, total_minor, vat_minor, currency FROM invoices WHERE booking_id=? ORDER BY created_at', b.id),
-    app.db.all(`SELECT e.id, e.date, e.kind, e.memo, l.account, l.debit, l.credit, l.currency FROM journal_entries e JOIN journal_lines l ON l.entry_id=e.id WHERE e.booking_id=? ORDER BY e.created_at, l.line`, b.id),
+    app.db.all(`SELECT e.id, e.date, e.kind, e.memo, l.account, a.name AS account_name, l.debit, l.credit, l.currency FROM journal_entries e JOIN journal_lines l ON l.entry_id=e.id LEFT JOIN accounts a ON a.code=l.account WHERE e.booking_id=? ORDER BY e.created_at, l.line`, b.id),
   ]);
   let passengers: unknown[] = [];
   if (b.passengers_enc) {
@@ -337,8 +338,10 @@ salesRoutes.post('/accounting/journal', role('manager'), async (c) => {
 salesRoutes.post('/accounting/journal/:id/reverse', role('manager'), async (c) => {
   const app = c.get('app');
   const id = param(c, 'id');
-  const e = await app.db.first<{ id: string; memo: string; booking_id: string | null }>('SELECT id, memo, booking_id FROM journal_entries WHERE id=?', id);
+  const e = await app.db.first<{ id: string; memo: string; kind: string; booking_id: string | null }>('SELECT id, memo, kind, booking_id FROM journal_entries WHERE id=?', id);
   if (!e) return c.json({ error: 'Not found' }, 404);
+  // automatic entries follow the booking: correct them with a refund or cancellation instead
+  if (e.kind !== 'manual') return c.json({ error: 'Only manual entries can be reversed here. Booking entries change through the booking (refund or cancellation).' }, 400);
   const lines = await app.db.all<{ account: string; debit: number; credit: number; currency: string; memo: string | null }>('SELECT account, debit, credit, currency, memo FROM journal_lines WHERE entry_id=? ORDER BY line', id);
   const date = new Date().toISOString().slice(0, 10);
   const rid = await postJournal(app, { date, kind: 'manual', memo: `Reversal of: ${e.memo}`.slice(0, 200), booking_id: e.booking_id ?? undefined, lines: lines.map((l) => ({ account: l.account, debit: l.credit, credit: l.debit, currency: l.currency, memo: l.memo ?? undefined })) }, `reverse:${id}`, c.get('user').email, id);

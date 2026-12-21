@@ -301,7 +301,7 @@ describe('direct selling: customer journey', () => {
     expect(html).toContain('GB123456789');
     expect(html).toContain('Booking service fee');
     expect(html).not.toMatch(/<script/i);
-    expect(r.headers.get('content-security-policy')).toContain("default-src 'none'");
+    expect(r.headers.get('content-security-policy')).toBe("default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
   });
 
   it('shows the booking to staff with the passport masked, and accounts that balance', async () => {
@@ -449,6 +449,14 @@ describe('accounting tools', () => {
     expect((await call('POST', `/api/admin/accounting/journal/${ok.json.id}/reverse`)).status).toBe(409);
     const lines = await db.all<{ account: string; debit: number; credit: number }>('SELECT account, debit, credit FROM journal_lines WHERE entry_id=? ORDER BY line', rev.json.id);
     expect(lines).toEqual([{ account: '6000', debit: 0, credit: 50000 }, { account: '1200', debit: 50000, credit: 0 }]);
+  });
+
+  it('does not reverse automatic booking entries', async () => {
+    const auto = await db.first<{ id: string }>("SELECT id FROM journal_entries WHERE kind='sale' LIMIT 1");
+    expect(auto).toBeTruthy();
+    const r = await call('POST', `/api/admin/accounting/journal/${auto!.id}/reverse`);
+    expect(r.status).toBe(400);
+    expect(r.json.error).toMatch(/Only manual entries/);
   });
 
   it('adds accounts, but never archives system accounts', async () => {

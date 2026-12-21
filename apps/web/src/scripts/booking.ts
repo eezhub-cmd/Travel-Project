@@ -40,7 +40,7 @@ export function initBooking() {
       <div class="co-card bk-trip">${tripHtml(b.offer)}</div>
       ${b.passengers.length ? `<div class="bk-pax"><h2>${esc(t('co.passengers'))}</h2><ul>${b.passengers.map((p) => `<li><strong dir="ltr">${esc(p.name)}</strong> <span class="muted">${esc(t(`co.type.${p.type}`))}</span>${p.tickets.length ? `<div class="muted">${esc(t('bk.tickets'))}: <span dir="ltr">${p.tickets.map(esc).join(', ')}</span></div>` : ''}</li>`).join('')}</ul></div>` : ''}
       <div class="bk-kv"><span>${esc(t('bk.total'))}</span><strong>${esc(moneyExact(b.total.amount_minor, b.total.currency))}</strong></div>
-      ${b.conditions.length ? `<details class="bk-cond"><summary>${esc(t('co.conditions'))}</summary><ul>${b.conditions.map((c) => `<li>${esc(c)}</li>`).join('')}</ul></details>` : ''}
+      ${b.conditions.length ? `<details class="bk-cond"><summary>${esc(t('co.conditions'))}</summary><ul>${b.conditions.map((c) => `<li dir="auto">${esc(c)}</li>`).join('')}</ul></details>` : ''}
       ${b.invoice ? `<form method="post" action="${api('/booking/invoice')}" target="_blank" class="bk-invoice">
           <input type="hidden" name="ref" value="${esc(b.ref)}">
           ${creds?.token ? `<input type="hidden" name="token" value="${esc(creds.token)}">` : `<input type="hidden" name="email" value="${esc(creds?.email || '')}">`}
@@ -50,6 +50,7 @@ export function initBooking() {
       <p class="muted">${esc(t('bk.help'))}</p>`;
     view.hidden = false;
     findForm.hidden = true;
+    if (!pending) $('[data-paid]').hidden = true;
     if (pending && polls < 60) timer = window.setTimeout(load, polls++ < 10 ? 3000 : 6000);
   };
 
