@@ -66,8 +66,15 @@ export interface NormalizedOffer {
   /** set when GraceLink's own team can issue this booking (requested over WhatsApp, no partner redirect) */
   own_booking?: { kind: 'own_fare' | 'rule'; note?: string };
   baggage?: string;
+  /**
+   * Set when GraceLink sells this offer itself (ticket issued through a booking supplier such as
+   * Duffel and paid on gracelinktravel.com). `price` is then GraceLink's selling price.
+   */
+  direct?: import('./booking/types').DirectOfferPublic;
+  /** server-only supplier cost and ids; removed before any response leaves the backend */
+  _supplier?: import('./booking/types').DirectOfferPrivate;
   /** other providers selling the same item (after de-duplication) */
-  alternatives?: { provider_id: string; provider_name: string; price: number; currency: string; offer_id: string }[];
+  alternatives?: { provider_id: string; provider_name: string; price: number; currency: string; offer_id: string; direct?: boolean }[];
 
   // flights
   airline?: string; // IATA carrier code

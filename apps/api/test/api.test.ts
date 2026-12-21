@@ -247,7 +247,7 @@ describe('stage 3: universal connector via import + test + versions', () => {
     expect(t.status).toBe(200);
     expect(t.json.ok).toBe(true);
     expect(t.json.offerCount).toBe(11); // 8 on page 1 + 3 on page 2
-    expect(t.json.offers[0]).toMatchObject({ category: 'hotels', currency: 'SAR' });
+    expect(t.json.offers[0]).toMatchObject({ category: 'hotels', currency: 'GBP' });
     expect(t.json.previews[0].data.data.hotels.length).toBe(8);
     expect(t.json.sampleDeepLink).toMatch(/^https:\/\/www\.example-hotels\.com\/book\/tok_1_0\?aid=YOUR_AFFILIATE_ID&label=gl_test_subid/);
     expect(JSON.stringify(t.json.exchanges)).not.toContain('demo-key');
@@ -325,7 +325,7 @@ describe('stage 4: CMS + settings', () => {
     expect(ok.status).toBe(200);
     const pub = await call('GET', '/api/content', undefined, { auth: false });
     expect(pub.json.popular_routes).toEqual([{ origin: 'RUH', destination: 'LHR' }]);
-    expect(pub.json.contacts.offices[0].phones).toContain('+966 53 665 2276');
+    expect(pub.json.contacts.offices.find((o: any) => o.id === 'sa').phones).toContain('+966 53 665 2276');
   });
   it('updates settings with validation', async () => {
     expect((await call('PUT', '/api/admin/settings', { currencies: ['SAR', 'XYZ'], rates: { SAR: 3.75 } })).status).toBe(400);

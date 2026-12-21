@@ -79,7 +79,10 @@ function sideHtml(o: NormalizedOffer) {
   const nightly = o.category === 'hotels' && o.check_in && o.check_out ? Math.max(1, Math.round((Date.parse(o.check_out) - Date.parse(o.check_in)) / 86400000)) : 0;
   const own = o.own_booking;
   const wa = (href: string, label: string, cls: string) => `<a class="btn ${cls}" href="${href}" target="_blank" rel="nofollow noopener">${WA_ICON}<span>${esc(label)}</span></a>`;
-  const book = own?.kind === 'own_fare'
+  // fares GraceLink sells itself: checkout on this site (same tab), card payment, e-ticket
+  const book = o.direct
+    ? `<a class="btn btn-gold" href="${bookLink(o)}" rel="nofollow">${esc(t('results.bookNow'))}</a>`
+    : own?.kind === 'own_fare'
     ? wa(bookLink(o), t('results.bookWhatsapp'), 'btn-wa')
     : `<a class="btn btn-gold" href="${bookLink(o)}" target="_blank" rel="nofollow sponsored noopener">${esc(t('results.book', { partner: o.provider_name }))}</a>`
       + (own?.kind === 'rule' ? wa(`${bookLink(o)}?via=whatsapp`, t('results.orWhatsapp'), 'btn-wa-ghost') : '');
@@ -87,8 +90,9 @@ function sideHtml(o: NormalizedOffer) {
     <div class="amount">${esc(money(price, cur))}${nightly ? ` <small>${esc(t('results.total'))}</small>` : ''}</div>
     ${nightly ? `<div class="partner">${esc(money(price / nightly, cur))} ${esc(t('results.perNight'))}</div>` : ''}
     ${book}
+    ${o.direct ? `<div class="partner">${esc(t('results.directNote'))}${o.direct.test_mode ? ` <span class="badge warn">${esc(t('results.testFare'))}</span>` : ''}</div>` : ''}
     ${own ? `<div class="partner">${esc(t('results.whatsappNote'))}</div>` : ''}
-    ${o.alternatives?.length ? `<div class="partner">${esc(t('results.alsoOn', { n: o.alternatives.length }))}: ${o.alternatives.slice(0, 3).map((a) => `<a href="${api(`/go/${encodeURIComponent(state.resp!.search_id)}/${encodeURIComponent(a.offer_id)}`)}" target="_blank" rel="nofollow sponsored noopener">${esc(a.provider_name)} ${esc(money(a.price, cur))}</a>`).join(' · ')}</div>` : ''}
+    ${o.alternatives?.length ? `<div class="partner">${esc(t('results.alsoOn', { n: o.alternatives.length }))}: ${o.alternatives.slice(0, 3).map((a) => `<a href="${api(`/go/${encodeURIComponent(state.resp!.search_id)}/${encodeURIComponent(a.offer_id)}`)}"${a.direct ? ' rel="nofollow"' : ' target="_blank" rel="nofollow sponsored noopener"'}>${esc(a.provider_name)} ${esc(money(a.price, cur))}</a>`).join(' · ')}</div>` : ''}
     ${o.subtitle === 'cached' ? `<span class="badge warn" title="${esc(t('results.cached'))}">${esc(t('results.cached'))}</span>` : ''}
   </div>`;
 }
@@ -195,7 +199,7 @@ function renderList() {
   const cat = state.resp!.query.category;
   $('[data-result-count]').textContent = t('results.count', { n: list.length });
   const note = document.querySelector('[data-redirect-note]');
-  if (note) note.textContent = t(state.resp!.offers.some((o) => o.own_booking) ? 'results.redirectNoteOwn' : 'results.redirectNote');
+  if (note) note.textContent = t(state.resp!.offers.some((o) => o.direct || o.alternatives?.some((a) => a.direct)) ? 'results.redirectNoteDirect' : state.resp!.offers.some((o) => o.own_booking) ? 'results.redirectNoteOwn' : 'results.redirectNote');
   // "fastest" only means something where offers have a duration
   $('[data-sort-fastest]').hidden = !(cat === 'flights' || cat === 'transfers' || all.some((o) => o.duration));
   // sort button sub-labels: cheapest price / fastest duration for each sort

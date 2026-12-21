@@ -9,13 +9,14 @@ import {
 } from '@gracelink/core';
 import type { AppContext } from './platform';
 import {
-  audit, buildAdapter, BuiltinTravelpayoutsSchema, CONTENT_KEYS, createConnector, definitionSecrets, getAllContent, getConnector, getContent,
+  audit, buildAdapter, BuiltinDuffelSchema, BuiltinTravelpayoutsSchema, BUILTINS, CONTENT_KEYS, createConnector, definitionSecrets, getAllContent, getConnector, getContent,
   getPrivateSetting, getSettings, listConnectors, listSecretHints, loadSecrets, now, saveSettings, setContent, setPrivateSetting,
   setSecret, SettingsSchema, updateConnectorDefinition, validateConnectorInput, type ConnectorRow, type ContentKey,
 } from './repo';
 import { allowPrivate, makeContext, rateLimitAllow, writeProviderLogs } from './search';
 import { decryptSecret, encryptSecret, hashIp, hashPassword, randomToken, sha256Hex, shortId, timingSafeEqual, verifyPassword } from './security';
 import { SearchInput } from './routes-public';
+import { salesRoutes } from './routes-sales';
 import { deleteAppSecret, setAppSecret, TAMREER_SECRETS, tamreerCheck, tamreerHints, tamreerSignIn } from './tamreer';
 
 type Role = 'super_admin' | 'manager' | 'viewer';
@@ -174,6 +175,7 @@ adminRoutes.get('/meta', (c) => c.json({
   blank: blankDefinition('flights'),
   blankHotels: blankDefinition('hotels'),
   travelpayoutsDefaults: BuiltinTravelpayoutsSchema.parse({}),
+  duffelDefaults: BuiltinDuffelSchema.parse({}),
 }));
 
 // ---------------- connectors ----------------
@@ -208,7 +210,7 @@ adminRoutes.get('/connectors/:id', async (c) => {
 
 const CreateInput = z.object({
   kind: z.enum(['generic', 'builtin']).default('generic'),
-  builtin: z.enum(['travelpayouts']).nullable().optional(),
+  builtin: z.enum(BUILTINS).nullable().optional(),
   definition: z.unknown(),
   note: z.string().max(200).optional(),
 });
@@ -219,7 +221,7 @@ adminRoutes.post('/connectors', role('manager'), async (c) => {
   if (!p.success) return c.json({ error: 'Invalid input', issues: issues(p.error) }, 400);
   const v = validateConnectorInput(p.data.kind, p.data.builtin ?? null, p.data.definition, allowPrivate(app));
   if (!v.ok) return c.json({ error: 'Connector definition is invalid', issues: v.errors }, 400);
-  const id = shortId(p.data.kind === 'builtin' ? 'tp' : 'cn');
+  const id = shortId(p.data.kind === 'builtin' ? (p.data.builtin === 'duffel' ? 'df' : 'tp') : 'cn');
   const row = await createConnector(app.db, { id, kind: p.data.kind, builtin: p.data.builtin ?? null, definition: v.definition, userId: c.get('user').id, note: p.data.note });
   await audit(app.db, c.get('user'), 'connector.created', 'connector', id, { name: row.name, kind: row.kind }, null);
   return c.json({ connector: publicConnector(row, []) }, 201);
@@ -333,12 +335,12 @@ adminRoutes.get('/connectors/:id/export', async (c) => {
 
 adminRoutes.post('/connectors/import', role('manager'), async (c) => {
   const app = c.get('app');
-  const p = z.object({ format: z.literal('gracelink-connector'), formatVersion: z.literal(1), kind: z.enum(['generic', 'builtin']), builtin: z.enum(['travelpayouts']).nullable().optional(), definition: z.unknown() })
+  const p = z.object({ format: z.literal('gracelink-connector'), formatVersion: z.literal(1), kind: z.enum(['generic', 'builtin']), builtin: z.enum(BUILTINS).nullable().optional(), definition: z.unknown() })
     .safeParse(await c.req.json().catch(() => ({})));
   if (!p.success) return c.json({ error: 'Not a GraceLink connector export file', issues: issues(p.error) }, 400);
   const v = validateConnectorInput(p.data.kind, p.data.builtin ?? null, p.data.definition, allowPrivate(app));
   if (!v.ok) return c.json({ error: 'Imported definition is invalid', issues: v.errors }, 400);
-  const id = shortId(p.data.kind === 'builtin' ? 'tp' : 'cn');
+  const id = shortId(p.data.kind === 'builtin' ? (p.data.builtin === 'duffel' ? 'df' : 'tp') : 'cn');
   const row = await createConnector(app.db, { id, kind: p.data.kind, builtin: p.data.builtin ?? null, definition: v.definition, userId: c.get('user').id, note: 'imported' });
   await audit(app.db, c.get('user'), 'connector.imported', 'connector', id, { name: row.name }, null);
   return c.json({ connector: publicConnector(row, []) }, 201);
@@ -354,7 +356,7 @@ adminRoutes.post('/connectors/test', role('manager'), async (c) => {
   const p = z.object({
     connectorId: z.string().optional(),
     kind: z.enum(['generic', 'builtin']).default('generic'),
-    builtin: z.enum(['travelpayouts']).nullable().optional(),
+    builtin: z.enum(BUILTINS).nullable().optional(),
     definition: z.unknown(),
     query: z.unknown().optional(),
     secretOverrides: z.record(z.string(), z.string().max(8000)).default({}),
@@ -366,7 +368,7 @@ adminRoutes.post('/connectors/test', role('manager'), async (c) => {
   const id = p.data.connectorId || 'draft';
   if (!(await rateLimitAllow(app, `test:${c.get('user').id}`, 30, 60))) return c.json({ error: 'Too many test requests, wait a minute' }, 429);
   const row = { id, kind: p.data.kind, builtin: p.data.builtin ?? null, definition: JSON.stringify(v.definition) } as ConnectorRow;
-  const adapter = buildAdapter(row, v.definition);
+  const adapter = buildAdapter(row, v.definition, app.env);
   const saved = p.data.connectorId ? await loadSecrets(app, p.data.connectorId) : {};
   const secrets = { ...saved, ...Object.fromEntries(Object.entries(p.data.secretOverrides).filter(([, val]) => val !== '')) };
   const ctx = makeContext(app, adapter, secrets, { captureBodies: true });
@@ -375,7 +377,7 @@ adminRoutes.post('/connectors/test', role('manager'), async (c) => {
   if (p.data.query) {
     const qp = SearchInput.safeParse({ ...(p.data.query as object), category });
     if (!qp.success) return c.json({ error: 'Invalid sample query', issues: issues(qp.error) }, 400);
-    q = { ...qp.data, currency: qp.data.currency || 'SAR', country: undefined } as SearchQuery;
+    q = { ...qp.data, currency: qp.data.currency || 'GBP', country: undefined } as SearchQuery;
   }
   const started = Date.now();
   let result: any = { ok: true };
@@ -412,7 +414,7 @@ adminRoutes.post('/connectors/:id/health', role('manager'), async (c) => {
 });
 
 export async function runHealthCheck(app: AppContext, row: ConnectorRow) {
-  const adapter = buildAdapter(row);
+  const adapter = buildAdapter(row, undefined, app.env);
   const ctx = makeContext(app, adapter, await loadSecrets(app, row.id));
   const h = await adapter.healthCheck(ctx);
   const status = !h.ok ? 'down' : h.ms > 5000 ? 'degraded' : 'healthy';
@@ -657,7 +659,7 @@ const ContentValidators: Partial<Record<ContentKey, z.ZodTypeAny>> = {
 
 const localized = z.object({ en: z.string().max(2000).default(''), ar: z.string().max(2000).default('') });
 ContentValidators.banners = z.array(z.object({ id: z.string().max(40), title: localized, subtitle: localized, image: z.string().max(500).default(''), link: z.string().max(500).default(''), active: z.boolean().default(true) })).max(20);
-ContentValidators.deals = z.array(z.object({ id: z.string().max(40), origin: z.string().regex(/^[A-Z]{3}$/), destination: z.string().regex(/^[A-Z]{3}$/), title: localized, fromPrice: z.number().nullable().default(null), currency: z.string().regex(/^[A-Z]{3}$/).default('SAR'), image: z.string().max(500).default(''), active: z.boolean().default(true) })).max(40);
+ContentValidators.deals = z.array(z.object({ id: z.string().max(40), origin: z.string().regex(/^[A-Z]{3}$/), destination: z.string().regex(/^[A-Z]{3}$/), title: localized, fromPrice: z.number().nullable().default(null), currency: z.string().regex(/^[A-Z]{3}$/).default('GBP'), image: z.string().max(500).default(''), active: z.boolean().default(true) })).max(40);
 ContentValidators.destinations = z.array(z.object({ code: z.string().regex(/^[A-Z]{3}$/), name: localized, country: z.string().max(2), intro: localized, image: z.string().max(500).optional() })).max(200);
 ContentValidators.landing_pages = z.array(z.object({ origin: z.string().regex(/^[A-Z]{3}$/), destination: z.string().regex(/^[A-Z]{3}$/), title: localized, description: localized, body: localized.optional() })).max(500);
 ContentValidators.translations = z.object({ en: z.record(z.string().max(100), z.string().max(2000)).default({}), ar: z.record(z.string().max(100), z.string().max(2000)).default({}) });
@@ -764,3 +766,6 @@ adminRoutes.put('/users/:id', role('super_admin'), async (c) => {
   await audit(app.db, c.get('user'), 'user.updated', 'user', id, { role: p.data.role, disabled: p.data.disabled, passwordReset: !!p.data.password });
   return c.json({ ok: true });
 });
+
+// ---------------- direct selling (bookings, payments, invoices, accounting) ----------------
+adminRoutes.route('/', salesRoutes);

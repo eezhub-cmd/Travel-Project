@@ -37,7 +37,7 @@ const ALWAYS = ['flights', 'hotels', 'cars', 'tours'];
       <div class="od">
         <div class="field" data-ac="place">
           <label for="f-from">{t('form.from')}</label>
-          <input id="f-from" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" placeholder={locale === 'ar' ? 'الرياض (RUH)' : 'Riyadh (RUH)'} data-ac-input value={origin} />
+          <input id="f-from" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" placeholder={locale === 'ar' ? 'لندن (LON)' : 'London (LON)'} data-ac-input value={origin} />
           <input type="hidden" name="from" data-ac-code value={origin} />
         </div>
         <button type="button" class="swap" data-swap aria-label={t('form.swap')}>⇄</button>

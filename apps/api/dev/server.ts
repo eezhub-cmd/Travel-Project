@@ -7,6 +7,8 @@ import { serve } from '@hono/node-server';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createApp, scheduled } from '../src/app';
+import { advanceBooking } from '../src/booking';
+import { createBookingMock } from './mock-booking';
 import { MemoryCache, type AppContext, type Env } from '../src/platform';
 import { NodeDb } from './node-db';
 
@@ -29,5 +31,19 @@ const ctx: AppContext = { db, cache, env, defer: (p) => { p.catch((e) => console
 
 const app = createApp(() => ctx);
 const port = Number(vars.PORT || 8787);
-serve({ fetch: app.fetch, port }, () => console.log(`GraceLink API (dev) on http://localhost:${port}`));
+
+// DEV_BOOKING_MOCK=true: fake Duffel + Stripe on this server (/__mock/...), so direct booking can be tried end to end.
+const mock = env.ENVIRONMENT === 'development' && vars.DEV_BOOKING_MOCK === 'true'
+  ? createBookingMock({
+      base: `http://localhost:${port}/__mock`, duffelToken: 'duffel_test_localmock', stripeKey: 'sk_test_localmock1234',
+      onPaid: (cs) => { setTimeout(() => advanceBooking(ctx, cs.client_reference_id, 'stripe').catch((e) => console.error('mock advance failed', e)), 300); },
+    })
+  : null;
+if (mock) {
+  env.DEV_DUFFEL_BASE ||= mock.duffelBase;
+  env.DEV_STRIPE_BASE ||= mock.stripeBase;
+  console.log('Booking mock on: Duffel token duffel_test_localmock, Stripe key sk_test_localmock1234, any whsec_… webhook secret');
+}
+const handler = async (req: Request) => (mock && (await mock.handle(req))) || app.fetch(req);
+serve({ fetch: handler, port }, () => console.log(`GraceLink API (dev) on http://localhost:${port}`));
 setInterval(() => scheduled(ctx).catch((e) => console.error('scheduled failed', e)), 15 * 60_000);

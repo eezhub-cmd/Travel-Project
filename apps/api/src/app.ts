@@ -5,7 +5,9 @@ import { bodyLimit } from 'hono/body-limit';
 import type { AppContext } from './platform';
 import { publicRoutes } from './routes-public';
 import { adminRoutes, runHealthCheck } from './routes-admin';
-import { BuiltinTravelpayoutsSchema, createConnector, getSettings, listConnectors, now } from './repo';
+import { checkoutRoutes } from './routes-checkout';
+import { bookingHousekeeping } from './booking';
+import { BuiltinDuffelSchema, BuiltinTravelpayoutsSchema, createConnector, getSettings, listConnectors, now } from './repo';
 
 type HEnv = { Variables: { app: AppContext } };
 
@@ -16,6 +18,10 @@ export async function ensureSeed(app: AppContext) {
   const rows = await listConnectors(app.db);
   if (!rows.some((r) => r.kind === 'builtin' && r.builtin === 'travelpayouts')) {
     await createConnector(app.db, { id: 'tp_main', kind: 'builtin', builtin: 'travelpayouts', definition: BuiltinTravelpayoutsSchema.parse({}), enabled: false, note: 'seeded built-in adapter' });
+  }
+  // Duffel (direct booking): seeded switched off until an access token is saved
+  if (!rows.some((r) => r.kind === 'builtin' && r.builtin === 'duffel')) {
+    await createConnector(app.db, { id: 'duffel_main', kind: 'builtin', builtin: 'duffel', definition: BuiltinDuffelSchema.parse({}), enabled: false, note: 'seeded built-in adapter' });
   }
   seeded = true;
 }
@@ -47,10 +53,17 @@ export function createApp(getApp: (c: any) => AppContext) {
   const tooLarge = (c: any) => c.json({ error: 'Request body too large' }, 413);
   const adminLimit = bodyLimit({ maxSize: 1024 * 1024, onError: tooLarge });
   const publicLimit = bodyLimit({ maxSize: 64 * 1024, onError: tooLarge });
-  app.use('/api/*', (c, next) => (new URL(c.req.url).pathname.startsWith('/api/admin/') ? adminLimit(c, next) : publicLimit(c, next)));
+  const webhookLimit = bodyLimit({ maxSize: 512 * 1024, onError: tooLarge });
+  app.use('/api/*', (c, next) => {
+    const path = new URL(c.req.url).pathname;
+    if (path.startsWith('/api/admin/')) return adminLimit(c, next);
+    if (path === '/api/payments/stripe/webhook') return webhookLimit(c, next);
+    return publicLimit(c, next);
+  });
 
   app.get('/api/health', (c) => c.json({ ok: true, time: new Date().toISOString() }));
   app.route('/api', publicRoutes);
+  app.route('/api', checkoutRoutes);
   app.route('/api/admin', adminRoutes);
 
   app.notFound((c) => c.json({ error: 'Not found' }, 404));
@@ -65,6 +78,7 @@ export function createApp(getApp: (c: any) => AppContext) {
 export async function scheduled(app: AppContext) {
   await ensureSeed(app);
   const settings = await getSettings(app.db);
+  try { await bookingHousekeeping(app); } catch (e) { console.error('booking housekeeping failed', e); }
   const since = now() - 30 * 60_000;
   const stats = await app.db.all<{ connector_id: string; calls: number; errors: number; avg_ms: number }>(
     'SELECT connector_id, COUNT(*) AS calls, SUM(CASE WHEN error IS NOT NULL OR status>=400 THEN 1 ELSE 0 END) AS errors, AVG(duration_ms) AS avg_ms FROM provider_logs WHERE created_at>? GROUP BY connector_id', since);

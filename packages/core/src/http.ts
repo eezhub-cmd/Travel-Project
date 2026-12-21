@@ -59,6 +59,11 @@ function headersToObject(h: Headers): Record<string, string> {
   return o;
 }
 
+const SAFE_REDIRECT_HEADERS = new Set(['accept', 'accept-encoding', 'accept-language', 'content-type', 'user-agent']);
+function keepSafeHeaders(h: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(h).filter(([k]) => SAFE_REDIRECT_HEADERS.has(k.toLowerCase())));
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function safeFetch(req: SafeRequest, opts: SafeFetchOptions = {}): Promise<SafeResponse> {
@@ -89,13 +94,17 @@ async function fetchOnce(req: SafeRequest, opts: SafeFetchOptions): Promise<Safe
     let url = req.url;
     let method = req.method.toUpperCase();
     let body = req.body;
+    let headers = req.headers;
     for (let hop = 0; hop <= (opts.maxRedirects ?? 3); hop++) {
       await assertSafeDestination(url, opts);
-      const res = await f(url, { method, headers: req.headers, body: method === 'GET' || method === 'HEAD' ? undefined : body, redirect: 'manual', signal: ctrl.signal });
+      const res = await f(url, { method, headers, body: method === 'GET' || method === 'HEAD' ? undefined : body, redirect: 'manual', signal: ctrl.signal });
       if ([301, 302, 303, 307, 308].includes(res.status)) {
         const loc = res.headers.get('location');
         if (!loc) throw new HttpError('Redirect without location', res.status);
-        url = new URL(loc, url).toString();
+        const next = new URL(loc, url);
+        // never forward credentials (Authorization, API-key headers, cookies) to another origin
+        if (next.origin !== new URL(url).origin) headers = keepSafeHeaders(headers);
+        url = next.toString();
         if (res.status === 303) { method = 'GET'; body = undefined; }
         continue;
       }
