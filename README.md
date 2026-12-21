@@ -105,24 +105,34 @@ Build-time variables (Cloudflare Pages → Settings → Variables, or your shell
 | `gracelink-logo.png` | Still logo for search engines (structured data) |
 | `favicon-32.png`, `favicon-192.png`, `apple-touch-icon.png` | Browser tab and home-screen icons |
 
-**Home page film.** The home page opens with a film: a paper plane flies over an old city, through the souks and along the river at sunset. The page title is shown over the first frame, and the section stays pinned while scrolling plays the film. The menu bar steps aside during the film. At the end, the last frame stays still and slides up to fill the top half of the screen. The menu bar comes back over it, and the search box rises into the lower half, overlapping the frame's foot. From there the page scrolls normally, with frame, menu and search together forming the page's header. The three clips came from `1.zip`, `3.zip` and `2.zip` in the GRACE folder on Google Drive, in that order, because the end of 3 is the start of 2.
+**Home page opening.** The home page opens in space, with a close-up of the Earth at night and the Sun about to rise over its edge. The page title is shown over it, and the section stays pinned while scrolling moves the scene in three chapters:
+1. **"Wake up to the whole world":** the Sun rises over the edge of the Earth, above the city lights of Egypt, Arabia and Europe.
+2. **"Follow the sun":** the camera pulls back and the Sun swings round until daylight reaches Arabia.
+3. **"Touch down anywhere"** (twice as long as the others): the camera zooms in on Arabia, dives through the atmosphere and a deck of clouds, and comes out below them close to the ground, turning to look up into the sky. By day it is a blue sky with drifting clouds; by night the Sun sets during the dive, through dusk to a starry sky with clouds lit softly from below by the city (see **Day and night** below).
 
-Phones and tablets held upright get their own portrait film, from a 15-second video. It begins on a café terrace, then follows the river, passes under its bridges and ends in the sunset. Its captions follow the scenes: "Lift off at golden hour", "Glide along the river" and "Sail into the sunset". Screens held sideways get the landscape film.
+The menu bar stays fixed at the top of the screen on every page. Over the opening it is see-through with a light shadow behind it; once the content after the picture reaches it, or as soon as any other page scrolls, it gets a dark background (`.site-header` in `global.css`, script at the end of `Base.astro`). The Earth also keeps turning slowly by itself (a full turn in 4 minutes), even while nobody scrolls. At the end the picture slides up to fill the top half of the screen and the search box rises into the lower half. The top edge of the search box is a runway: a strip of asphalt with side stripes, edge lights, a dashed centre line, threshold markings at both ends and aiming points ("home: the search box's top edge is a runway" in `global.css`). The search box is transparent glass with a dark edge and shadow (`.search-card` in `global.css`, on every page), and every button and field in it is blurred glass too. On the home page the picture shows through behind the whole box: it slides up less where the box is tall (phones), so it still reaches below the box (`SLIDE` and `BELOW_BOX` in `journey.ts`; the page background starts at `--reveal`). From there the page scrolls normally, with picture, menu and search together forming the page's header.
 
-- **Files:** `apps/web/public/journey/d/` holds about 6 MB of 848 px frames for desktops and tablets (every second frame). `apps/web/public/journey/m/` holds about 2.3 MB of 478 × 850 portrait frames for screens held upright (every second frame, 184 in all). The frame counts are in `apps/web/src/lib/journey-manifest.json`. The code is in `apps/web/src/components/Journey.astro` and `apps/web/src/scripts/journey.ts`.
-- **Speed:** only the first frame is requested with the page. The other frames load after the page's load event, coarse to fine, so scrolling works early and gets smoother. Film or still banner is chosen before the first paint, so the layout never shifts.
-- **Fallback:** without JavaScript, with reduced motion or with Data Saver on, the top of the page is a still banner with the title and the search box right below it.
-- **Text:** the title and subtitle come from the CMS banner, or from `hero.*` in `apps/web/src/lib/i18n.ts`. The captions and "Scroll to explore" are `journey.*`; `journey.m1t` and `journey.m2t` are the first two caption titles of the portrait film. All of them can be overridden on the admin Translations page.
-- **Timing:** each clip takes one screen height of scrolling, and the landing takes half a screen (`.journey.is-live` in `global.css` and `LANDING` in `journey.ts`). `SLIDE` in `journey.ts` sets how far the frozen frame slides up.
-- **Replacing the film:** unpack the new PNG frame sequences into folders, then run `python3 tools/encode-journey.py <clip 1> <clip 2> <clip 3>` (it needs Pillow). This also rebuilds the phone frames from the landscape clips.
-- **Replacing the portrait film:**
-  1. Extract its frames with `ffmpeg -i film.mp4 -start_number 0 <folder>/%03d.png`.
-  2. Run `python3 tools/encode-journey.py --mobile <folder> --cuts 72,264`.
-  3. `--cuts` sets the frame numbers where chapters two and three begin, each with its own caption.
+**Day and night.** The public site has a light theme by day and a dark one by night, following whether the Sun is up where the visitor is:
+- **How it decides:** a small script at the top of `Base.astro` works out the Sun's height for the visitor's location and the current time before the page is drawn, so the page never flashes the wrong colours. It switches at sunrise and sunset (the Sun's top edge on the horizon), checking again every minute and whenever the tab comes back into view, and the colours fade across.
+- **Where the visitor is:** in order: the location Cloudflare gives from their IP address (asked once a week from `/api/geo`, answered by the Pages Function and kept only in the visitor's own browser, not on the server); before that answer, the main city of their device's time zone (a list of about 80 common zones); otherwise a rough guess from the time zone's offset and region. Nothing asks the visitor for permission. On your own server there is no IP location, so the time zone is used.
+- **What changes:** light theme: cream page, white cards, navy text, light frosted glass with navy selected buttons. Dark theme: night-sky navy page, deep blue cards, light text, gold for links, highlights and selected buttons, and smoky dark glass. The opening's last chapter ends in the matching sky, and if the theme turns while the visitor is watching, the sky fades across too. The admin panel keeps its own light look.
+- **Settings:** the colours of each theme are at the top of `global.css` (`:root` for day, `[data-theme="dark"]` for night). Add `?theme=day` or `?theme=night` to any page address to see one regardless of the time.
+
+- **How it is drawn:** live, in the browser, with WebGL2 (`apps/web/src/scripts/space-scene.ts` and `space-shader.ts`). Nothing is a video or a frame sequence, so the picture is sharp on every screen, from a phone to a 4K monitor, and fits any shape: wide screens see the Earth to the right of the text, tall screens see it below. It has day and night sides, clouds and their shadows, city lights, ocean glints, a glowing atmosphere, the Sun with its glare and stars; close to the ground, a blue sky by day, or by night a sunset turning to a starry sky with the city's glow on the horizon, and a layer of clouds (`CLOUD_ALT` in `space-shader.ts`): a deck seen from above, mist while passing through it, and clouds seen from below, grey-bottomed with bright edges by day and lit warmly by the city at night.
+- **Maps** (`apps/web/public/space/v1/`): Earth day map at 2K, 4K and 8K, night lights and clouds at 2K and 4K. A light 2K set (about 0.7 MB) loads first, after the page has finished loading. Sharper maps follow only when the screen can show the difference and the device has the memory: 8K only on screens large enough and devices reporting at least 8 GB, nothing beyond 2K on 2G/3G connections. Made from the sources by `python3 tools/make-space-assets.py <source folder>` (needs Pillow).
+- **Credits:** Earth day, night and cloud maps from [Solar System Scope](https://www.solarsystemscope.com/textures/) (CC BY 4.0, based on NASA imagery). CC BY needs the credit shown, so it is in the site footer.
+- **Speed:** the first paint is a still image of the opening (`still-wide-*.webp` and `still-tall-*.webp`, 34–88 KB), the page's largest element. The scene starts after the load event and replaces the still image when its first frame is drawn. It draws only while something moves and the section is on screen, caps pixel density at 2 and the canvas at 3840 × 2160 pixels, and draws fewer pixels by itself if a device cannot keep up. `/space/v1/*` is cached for a year, so a new version of the maps or stills goes in a new folder (`v2`).
+- **Stills:** after changing the scene, remake them from the scene itself with `node tools/make-space-stills.mjs` while `npm run dev:web` runs (see the comment at the top of the file for the Playwright set-up).
+- **Fallback:** without WebGL2 the still image stays and the captions still follow the scroll. Without JavaScript, with reduced motion or with Data Saver on, the top of the page is a still banner with the title and the search box right below it.
+- **Text:** the title and subtitle come from the CMS banner, or from `hero.*` in `apps/web/src/lib/i18n.ts`. The captions and "Scroll to explore" are `journey.*`. All of them can be overridden on the admin Translations page.
+- **Earth spin and clouds:** `SPIN_RATE` in `space-scene.ts` sets the spin speed in degrees per second. The spin slows to a stop as the camera comes down into the sky, and from there the low clouds drift slowly and change shape instead (`WIND`). While only the spin or the clouds move, the scene draws about 30 times a second, and never off screen or in a background tab. The Sun's path for the day and night endings is `SUN_ANGLE_DAY` and `SUN_ANGLE_NIGHT`.
+- **Timing:** the opening takes four screen heights of scrolling (`--screens` on the section in `Journey.astro`): one each for the first two chapters, two for the dive. The landing takes half a screen (`LANDING` in `journey.ts`), and where each chapter starts is `BOUNDS` in `journey.ts`. `SLIDE` in `journey.ts` sets how far the frozen picture slides up. The camera, Earth and Sun follow keyframes at the top of `space-scene.ts`.
 
 ## Deployment
 
-The test server is already running; see [Test server (staging)](#test-server-staging). The steps below set up production.
+There are two ways to run it:
+- **Your own server:** see [deploy/server/README.md](deploy/server/README.md). It runs on one Linux server with Docker, like the one behind labayak.com. `./setup.sh <domain>` then `./deploy.sh`, and Caddy handles HTTPS. It can also sit behind a reverse proxy that is already on the server.
+- **Cloudflare:** the steps below. The test server already runs this way; see [Test server (staging)](#test-server-staging).
 
 ### 1. Backend: Cloudflare Worker + D1
 
@@ -165,11 +175,11 @@ Add your custom domain to the Pages project, open `https://<domain>/admin/`, ent
 
 1. **API connectors → Aviasales (Travelpayouts)**: enter your Partner ID (marker), save the API token, run **Test request**, then switch it on.
 2. **Settings**: check currencies and replace the placeholder exchange rates (only SAR/USD is a real peg).
-3. **Content**: review contacts, deals, popular routes, destinations, add Travelpayouts widget script URLs if you want widgets, then **Rebuild site**.
+3. **Content**: review contacts, popular routes (shown as related routes on route pages) and destinations (their own pages), add Travelpayouts widget script URLs if you want widgets, then **Rebuild site**. The home page no longer lists deals, popular routes or destinations; deals saved in the admin are kept but not shown.
 4. **Users & audit**: add managers (manage connectors, content, settings) and viewers (read-only).
 5. **GraceLink fares** (optional): flights your own team issues, booked over WhatsApp. See the next section.
 6. **Visa services** (optional): KSA exit/re-entry and related requests, sent to your team on WhatsApp, and instant visa checks through Muqeem's Tamreer API. See [Visa services](#visa-services-ksa-visa-requests-on-whatsapp-and-instant-visa-checks).
-7. **LiteAPI hotels** (optional): import `examples/connectors/liteapi-hotels.json`. See [LiteAPI hotels](#liteapi-hotels).
+7. **Hotel APIs** (optional): connect hotel partners: LiteAPI in one click, or any other hotel API with the wizard. See [Hotel APIs](#hotel-apis).
 
 Updating an existing deployment: run `npm run db:migrate:remote` in `apps/api` before `npm run deploy`, so new migrations (such as `0002_own_booking.sql`, `0003_visa_requests.sql` and `0004_tamreer.sql`) are applied.
 
@@ -318,12 +328,30 @@ What to know:
 
 </div>
 
+## Hotel APIs
+
+The search box always has these buttons: **Flights**, **Hotels**, **Rent a car**, **Tour packages** and **Visa services** (a link to the visa services page). Insurance, eSIM, transfers and "More" appear once one of their connectors is switched on. The list of always-on categories is `ALWAYS` in `apps/web/src/components/SearchForm.astro`.
+
+- **Rent a car** asks for the pick-up city and the pick-up and drop-off dates; **Tour packages** asks for the destination, start and end dates and the number of travellers. Connect car and tour partners in **API connectors** (category `cars` or `tours`), the same way as any connector.
+- **No partner switched on yet** for a category: the results page offers **Send my request on WhatsApp** instead (see below), so all these buttons are useful from day one.
+
+Hotel partners are connected in **Admin → Hotel APIs**:
+
+- **LiteAPI (ready-made):** **Add LiteAPI** adds the LiteAPI connector, switched off, and opens its keys step. Then follow [LiteAPI hotels](#liteapi-hotels) from step 3.
+- **Sample hotel API (learn by example):** adds `examples/connectors/example-hotels-rest.json`, a fully filled-in hotel connector whose addresses are not a real partner. Replace them with your partner's values.
+- **Any other hotel API (wizard):** **Open the wizard** (or **+ Connect a hotel API**) starts the connector wizard on a hotel template: category hotels, the usual search parameters (`{location}`, `{check_in}`, `{check_out}`, `{adults}`, `{rooms}`, `{currency}`, `{locale}`) and every hotel field ready to map (hotel name, total price, currency, price per night, stars, rating, reviews, address, city, photo, booking link). All the placeholder addresses and paths are examples: replace them using the partner's documentation, run **Test request** and click values to map them. REST, GraphQL and SOAP/XML, and every login method, work as for any connector ([Adding a new API](#adding-a-new-api-from-the-admin-panel-no-code-no-redeploy)).
+- **Import a connector file:** a hotel connector exported from another GraceLink panel or prepared for you. Keys are never in these files.
+
+The page lists your hotel APIs with health, calls, errors and an on/off switch, and says whether hotel search is live on the site. Every switched-on hotel API is searched at the same time and the results merged, like flights.
+
+**Before any hotel API is on:** travellers can still search hotels. The results page then says online prices are coming soon and offers **Send my request on WhatsApp**, which opens WhatsApp to your contact number with the city, dates, adults and rooms filled in. The same happens for car rentals and tour packages (with the pick-up and drop-off dates, or the dates and travellers), and for any category searched while it has no partner switched on.
+
 ## LiteAPI hotels
 
 LiteAPI (by Nuitee) sells hotel rooms through a hosted white-label booking site and pays you a margin on each booking. The connector is ready to import: `examples/connectors/liteapi-hotels.json`.
 
 1. In LiteAPI's dashboard, copy your **sandbox API key** (it starts with `sand_` or `sandbox_`), set up your **white-label site** (it needs a sandbox payment key), and set your **default margin** in the commission section.
-2. **Admin → API connectors → Import JSON** and choose the file. It is imported switched off.
+2. **Admin → Hotel APIs → Add LiteAPI** (or **API connectors → Import JSON** with the file). It is added switched off.
 3. **Auth & secrets**: type the key into `api_key` and save it.
 4. **Deep link**: replace `whitelabel.example.com` with your white-label domain in the template and in **Allowed hosts**.
 5. **Test & map**: run **Test request** with a hotel search (destination `RUH`, for example). You should see hotel names, prices, stars and photos. Then **Save new version** and switch the connector on.

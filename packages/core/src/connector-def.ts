@@ -225,6 +225,7 @@ export function checkDefinition(input: unknown, opts: { allowHttp?: boolean; all
 
 /** A starter definition for the wizard. */
 export function blankDefinition(category: z.infer<typeof ConnectorDefinitionSchema>['category'] = 'flights'): ConnectorDefinition {
+  if (category === 'hotels') return blankHotelDefinition();
   return ConnectorDefinitionSchema.parse({
     name: 'New connector',
     category,
@@ -232,5 +233,42 @@ export function blankDefinition(category: z.infer<typeof ConnectorDefinitionSche
     search: { method: 'GET', path: '/search', query: {} },
     mapping: { itemsPath: '$.results', fields: { price: { path: '$.price' } } },
     deeplink: { template: 'https://partner.example.com/{deeplink}?sub_id={sub_id}' },
+  });
+}
+
+/**
+ * Starting point for a hotel API: the usual hotel search parameters and every hotel field the
+ * results page shows, with placeholder paths. The admin replaces URLs, parameter names and
+ * paths with the partner's own (Test request + click-to-map), so nothing here is a real endpoint.
+ */
+export function blankHotelDefinition(): ConnectorDefinition {
+  return ConnectorDefinitionSchema.parse({
+    name: 'New hotel API',
+    description: 'Hotel partner. Replace the base URL, search path, parameter names and field paths with the values from the partner\'s documentation.',
+    category: 'hotels',
+    baseUrls: { sandbox: 'https://api.example.com' },
+    search: {
+      method: 'GET',
+      path: '/hotels/search',
+      query: { city: '{location}', checkin: '{check_in}', checkout: '{check_out}', adults: '{adults}', rooms: '{rooms}', currency: '{currency}', lang: '{locale}' },
+    },
+    mapping: {
+      itemsPath: '$.hotels',
+      fields: {
+        provider_offer_id: { path: 'id' },
+        hotel_name: { path: 'name' },
+        price: { path: 'price.total' },
+        currency: { path: 'price.currency', transforms: ['upper'] },
+        price_per_night: { path: 'price.per_night' },
+        stars: { path: 'stars', transforms: ['number'] },
+        rating: { path: 'review_score' },
+        reviews: { path: 'review_count' },
+        address: { path: 'address' },
+        city: { path: 'city' },
+        image: { path: 'photos[0]' },
+        deeplink: { path: 'url' },
+      },
+    },
+    deeplink: { template: 'https://partner.example.com/{deeplink}?aid={affiliate_id}&sub_id={sub_id}' },
   });
 }

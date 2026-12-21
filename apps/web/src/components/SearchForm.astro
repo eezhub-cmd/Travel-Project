@@ -9,14 +9,19 @@ const content = await getContent();
 const t = makeT(locale, content.translations?.[locale] || {});
 const icons: Record<string, string> = { flights: '✈', hotels: '🏨', cars: '🚗', tours: '🧭', insurance: '🛡', esim: '📶', transfers: '🚐', other: '✦' };
 const action = localePath(locale, '/search/');
+/** always on the search box; other categories appear once one of their connectors is switched on */
+const ALWAYS = ['flights', 'hotels', 'cars', 'tours'];
 ---
 <form class="search-card" data-search-form action={action} method="get" novalidate data-compact={compact ? '1' : undefined}>
-  <div class="tabs" role="tablist" aria-label={t('form.search')}>
-    {CATEGORIES.map((c) => (
-      <button type="button" role="tab" data-cat={c} aria-selected={c === 'flights' ? 'true' : 'false'} hidden={c !== 'flights'}>
-        <span aria-hidden="true">{icons[c]}</span>{t(`tab.${c}` as any)}
-      </button>
-    ))}
+  <div class="tab-row">
+    <div class="tabs" role="tablist" aria-label={t('form.search')}>
+      {CATEGORIES.map((c) => (
+        <button type="button" role="tab" data-cat={c} data-always={ALWAYS.includes(c) ? '1' : undefined} aria-selected={c === 'flights' ? 'true' : 'false'} hidden={!ALWAYS.includes(c)}>
+          <span aria-hidden="true">{icons[c]}</span>{t(`tab.${c}` as any)}
+        </button>
+      ))}
+    </div>
+    <a class="tab-link" href={localePath(locale, '/visa/')}><span aria-hidden="true">🛂</span>{t('nav.visa')}</a>
   </div>
   <input type="hidden" name="category" value="flights" />
 
@@ -90,16 +95,22 @@ const action = localePath(locale, '/search/');
   <div data-panel="stay" hidden>
     <div class="fields hotels">
       <div class="field" data-ac="city">
-        <label for="s-loc">{t('form.destination')}</label>
+        <label for="s-loc" data-lbl-loc>{t('form.destination')}</label>
         <input id="s-loc" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" placeholder={locale === 'ar' ? 'لندن' : 'London'} data-ac-input name="location" />
         <input type="hidden" name="dest" data-ac-code />
       </div>
       <div class="field"><label for="s-in" data-lbl-in>{t('form.checkin')}</label><input id="s-in" type="date" name="checkin" /></div>
       <div class="field"><label for="s-out" data-lbl-out>{t('form.checkout')}</label><input id="s-out" type="date" name="checkout" /></div>
-      <div class="field">
+      <div class="field" data-guests>
         <label for="s-guests">{t('form.adults')} · {t('form.rooms')}</label>
         <select id="s-guests" name="guests">
           {[1, 2, 3, 4, 5, 6].map((a) => [1, 2, 3].map((r) => r <= a && <option value={`${a}:${r}`} selected={a === 2 && r === 1}>{a} {t('form.adults')} · {r} {t('form.rooms')}</option>))}
+        </select>
+      </div>
+      <div class="field" data-tour-pax hidden>
+        <label for="s-pax">{t('form.travellers')}</label>
+        <select id="s-pax" name="pax">
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => <option value={n} selected={n === 2}>{n} {t('form.adults')}</option>)}
         </select>
       </div>
       <button class="btn btn-gold search-btn" type="submit">{t('form.search')}</button>

@@ -6,6 +6,7 @@ import { ErrorBox, Field, Num, Select, Text, Toggle, useAsync } from './ui';
 export default function Settings({ user }: { user: User }) {
   const [s, setS] = useState<any>(null);
   const [hookSet, setHookSet] = useState(false);
+  const [serverRebuild, setServerRebuild] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [msg, setMsg] = useState('');
   const [hook, setHook] = useState('');
@@ -14,7 +15,7 @@ export default function Settings({ user }: { user: User }) {
   const h = useAsync<void>();
   const p = useAsync<void>();
   const manager = can(user, 'manager');
-  useEffect(() => { a.run(async () => { const r = await get('/settings'); setS(r.settings); setHookSet(r.deployHookConfigured); }); }, []);
+  useEffect(() => { a.run(async () => { const r = await get('/settings'); setS(r.settings); setHookSet(r.deployHookConfigured); setServerRebuild(!!r.serverRebuild); }); }, []);
   const set = (patch: any) => { setS({ ...s, ...patch }); setDirty(true); setMsg(''); };
   if (!s) return <div><header class="ph"><h1>Settings</h1></header><ErrorBox error={a.error} /><p class="muted">Loading…</p></div>;
   const currencies: string[] = s.currencies;
@@ -60,6 +61,10 @@ export default function Settings({ user }: { user: User }) {
 
       <div class="card stack">
         <h2>Site rebuild</h2>
+        {serverRebuild ? (<>
+          <p class="muted small">Route and destination pages are pre-rendered. This server rebuilds them itself: every day, and when you press the button. A rebuild takes about a minute and the site stays online meanwhile.</p>
+          {manager && <div><button class="b ghost" disabled={h.busy} onClick={() => h.run(async () => { const r = await post('/settings/rebuild-site'); alert(r.ok ? 'Rebuild started. Pages update in about a minute.' : `Rebuild failed (${r.status})`); })}>Rebuild site now</button></div>}
+        </>) : (<>
         <p class="muted small">Route and destination pages are pre-rendered. Create a deploy hook in Cloudflare Pages (project → Settings → Builds → Deploy hooks) and paste it here so "Rebuild site" can publish content changes. The URL is stored encrypted. Status: <strong>{hookSet ? 'configured' : 'not configured'}</strong>.</p>
         {can(user, 'super_admin') && (
           <div class="row">
@@ -69,6 +74,7 @@ export default function Settings({ user }: { user: User }) {
           </div>
         )}
         {manager && hookSet && <div><button class="b ghost" disabled={h.busy} onClick={() => h.run(async () => { const r = await post('/settings/rebuild-site'); alert(r.ok ? 'Rebuild started.' : `Deploy hook answered ${r.status}`); })}>Rebuild site now</button></div>}
+        </>)}
         <ErrorBox error={h.error} />
       </div>
 

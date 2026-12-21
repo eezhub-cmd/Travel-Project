@@ -1,0 +1,40 @@
+# GraceLink on your own server. Start it with ./deploy.sh (see README.md in this folder).
+# Which ports are opened is chosen by COMPOSE_FILE in .env:
+#   compose.yml:compose.standalone.yml    → this Caddy answers on 80/443 and handles HTTPS
+#   compose.yml:compose.behind-proxy.yml  → this Caddy answers on 127.0.0.1:WEB_PORT only, for a
+#                                           reverse proxy that is already on the server
+name: gracelink
+
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/server/Dockerfile
+    image: gracelink-api:latest
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - data:/data   # SQLite database
+      - site:/site   # built public site, served by the web container
+    expose:
+      - "8787"
+
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1/32}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - site:/site:ro
+      - caddy_data:/data     # HTTPS certificates
+      - caddy_config:/config
+
+volumes:
+  data:
+  site:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,6 @@
+# Another reverse proxy on this server (for example the Caddy that serves labayak.com) handles
+# HTTPS and forwards the domain to 127.0.0.1:WEB_PORT. Nothing is opened to the internet here.
+services:
+  web:
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"

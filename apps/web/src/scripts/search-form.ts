@@ -84,21 +84,28 @@ export function initSearchForm() {
   const today = isoDate(new Date());
   const err = $('[data-form-error]');
 
-  // ---- tabs (categories with an enabled connector) ----
+  // ---- tabs: flights, hotels, cars and tours always; other categories once they have an enabled connector ----
   const catInput = $<HTMLInputElement>('input[name="category"]');
   const setCat = (cat: string) => {
     catInput.value = cat;
     for (const b of $$<HTMLButtonElement>('[data-cat]')) b.setAttribute('aria-selected', String(b.dataset.cat === cat));
     $('[data-panel="flights"]').hidden = cat !== 'flights';
     $('[data-panel="stay"]').hidden = cat === 'flights';
-    const stay = cat === 'hotels';
-    $('[data-lbl-in]').textContent = stay ? t('form.checkin') : t('form.depart');
-    $('[data-lbl-out]').textContent = stay ? t('form.checkout') : t('form.return');
+    const [loc, din, dout] = cat === 'hotels' ? ['form.destination', 'form.checkin', 'form.checkout']
+      : cat === 'cars' ? ['form.pickupCity', 'form.pickupDate', 'form.dropoffDate']
+      : cat === 'tours' ? ['form.destination', 'form.startDate', 'form.endDate']
+      : ['form.destination', 'form.depart', 'form.return'];
+    $('[data-lbl-loc]').textContent = t(loc);
+    $('[data-lbl-in]').textContent = t(din);
+    $('[data-lbl-out]').textContent = t(dout);
+    // hotels ask for guests and rooms, tours for travellers, cars for neither
+    $('[data-guests]').hidden = cat !== 'hotels';
+    $('[data-tour-pax]').hidden = cat !== 'tours';
   };
   for (const b of $$<HTMLButtonElement>('[data-cat]')) b.addEventListener('click', () => setCat(b.dataset.cat!));
   getJson<{ categories: string[] }>('/categories').then((r) => {
-    for (const b of $$<HTMLButtonElement>('[data-cat]')) b.hidden = b.dataset.cat !== 'flights' && !r.categories.includes(b.dataset.cat!);
-  }).catch(() => { /* flights only */ });
+    for (const b of $$<HTMLButtonElement>('[data-cat]')) b.hidden = !b.dataset.always && !r.categories.includes(b.dataset.cat!);
+  }).catch(() => { /* the always-on tabs only */ });
 
   // ---- trip type ----
   const tripInput = $<HTMLInputElement>('input[name="trip"]');
@@ -204,7 +211,10 @@ export function initSearchForm() {
   for (const k of Object.keys(counts)) if (p(k)) counts[k] = Math.max(k === 'adults' ? 1 : 0, Math.min(9, Number(p(k)) || 0));
   if (p('cabin')) cabin.value = p('cabin');
   if (p('location')) { $<HTMLInputElement>('#s-loc').value = p('location'); $<HTMLInputElement>('input[name="dest"]').value = p('dest'); }
-  if (p('guests')) $<HTMLSelectElement>('select[name="guests"]').value = p('guests');
+  if (p('guests')) {
+    $<HTMLSelectElement>('select[name="guests"]').value = p('guests');
+    $<HTMLSelectElement>('select[name="pax"]').value = p('guests').split(':')[0];
+  }
   if (p('flex') === '1') $<HTMLInputElement>('input[name="flex"]').checked = true;
   renderPax();
   setCat(p('category') || 'flights');
@@ -247,7 +257,8 @@ export function initSearchForm() {
       const dest = $<HTMLInputElement>('input[name="dest"]').value;
       if (dest) out.set('dest', dest);
       out.set('checkin', cin.value); out.set('checkout', cout.value);
-      out.set('guests', $<HTMLSelectElement>('select[name="guests"]').value);
+      if (cat === 'hotels') out.set('guests', $<HTMLSelectElement>('select[name="guests"]').value);
+      else if (cat === 'tours') out.set('guests', `${$<HTMLSelectElement>('select[name="pax"]').value}:1`);
     }
     location.href = form.getAttribute('action') + '?' + out.toString();
   });

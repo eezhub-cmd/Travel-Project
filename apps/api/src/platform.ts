@@ -1,6 +1,7 @@
 /**
- * Runtime abstractions so the same app runs on Cloudflare Workers (D1 + Cache API)
- * and on Node for local development/tests (node:sqlite + in-memory cache).
+ * Runtime abstractions so the same app runs on Cloudflare Workers (D1 + Cache API), on a
+ * Linux server (server/node.ts: node:sqlite + in-memory cache) and on Node for local
+ * development and tests.
  */
 import type { KvLike } from '@gracelink/core';
 
@@ -74,4 +75,9 @@ export interface AppContext {
   /** run work after the response (ctx.waitUntil on Workers) */
   defer(p: Promise<unknown>): void;
   isDev: boolean;
+  /**
+   * Self-hosted server only (server/node.ts): rebuild the public site from the CMS on this server.
+   * Resolves when the build has finished. Absent on Cloudflare, where a Pages deploy hook is used.
+   */
+  rebuildSite?: () => Promise<{ ok: boolean; message: string }>;
 }

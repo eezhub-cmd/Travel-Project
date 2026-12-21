@@ -3,89 +3,28 @@ import Base from '../layouts/Base.astro';
 import SearchForm from './SearchForm.astro';
 import Journey from './Journey.astro';
 import { makeT, localePath, type Locale } from '../lib/i18n';
-import { getContent, placeName, popularFrom } from '../lib/build-data';
+import { getContent } from '../lib/build-data';
 
 interface Props { locale: Locale }
 const { locale } = Astro.props;
 const content = await getContent();
 const t = makeT(locale, content.translations?.[locale] || {});
 const banner = (content.banners || []).find((b: any) => b.active !== false);
-const deals = (content.deals || []).filter((d: any) => d.active !== false);
-const routes = content.popular_routes || [];
-const dests = content.destinations || [];
-// build-time cached "from" prices (refreshed on every rebuild; the client refreshes them too)
-const fromRUH = await popularFrom('RUH', 'SAR');
-const priceFor = (o: string, d: string) => (o === 'RUH' ? fromRUH.find((x) => x.destination === d)?.price : undefined);
 const widgets = (content.widgets || []).filter((w: any) => w.active !== false && w.placement === 'home');
 ---
 <Base locale={locale} path="/">
   <Journey locale={locale} t={t} kicker={t('hero.kicker')} title={banner?.title?.[locale] || t('hero.title')} subtitle={banner?.subtitle?.[locale] || t('hero.subtitle')} />
-  <!-- the rest of the page rises over the film's last frame (see Journey.astro) -->
-  <div class="journey-landing">
+  <!-- the rest of the page rises over the opening's last picture (see Journey.astro) -->
+  <div class="journey-landing" data-header-until>
   <div class="container search-wrap" id="search">
     <SearchForm locale={locale} />
   </div>
-
-  {deals.length > 0 && (
-    <section class="block container" id="deals" aria-labelledby="deals-h">
-      <div class="section-head"><h2 id="deals-h">{t('home.deals')}</h2></div>
-      <div class="grid">
-        {deals.map((d: any) => (
-          <a class="tile" href={localePath(locale, `/flights/${d.origin.toLowerCase()}-${d.destination.toLowerCase()}/`)} data-deal={`${d.origin}-${d.destination}`}>
-            {d.image && <img src={d.image} alt="" loading="lazy" decoding="async" width="400" height="240" />}
-            <span class="route">{d.origin} → {d.destination}</span>
-            <h3>{d.title?.[locale] || `${placeName(d.origin, locale)} → ${placeName(d.destination, locale)}`}</h3>
-            <span class="price" data-from-price>{d.fromPrice ? `${t('home.from')} ${d.fromPrice} ${d.currency}` : ''}</span>
-          </a>
-        ))}
-      </div>
-    </section>
-  )}
-
-  <section class="block container" aria-labelledby="pop-h">
-    <div class="section-head"><h2 id="pop-h">{t('home.popular')}</h2></div>
-    <ul class="route-list">
-      {routes.map((r: any) => {
-        const p = priceFor(r.origin, r.destination);
-        return (
-          <li><a href={localePath(locale, `/flights/${r.origin.toLowerCase()}-${r.destination.toLowerCase()}/`)}>
-            <span>{placeName(r.origin, locale)} → {placeName(r.destination, locale)}</span>
-            <span class="p">{p ? `${t('home.from')} ${Math.round(p)} SAR` : `${r.origin}–${r.destination}`}</span>
-          </a></li>
-        );
-      })}
-    </ul>
-  </section>
-
-  {dests.length > 0 && (
-    <section class="block container" aria-labelledby="dest-h">
-      <div class="section-head"><h2 id="dest-h">{t('home.destinations')}</h2></div>
-      <div class="grid">
-        {dests.map((d: any) => (
-          <a class="tile" href={localePath(locale, `/destinations/${d.code.toLowerCase()}/`)}>
-            {d.image && <img src={d.image} alt="" loading="lazy" decoding="async" width="400" height="240" />}
-            <span class="route">{d.country}</span>
-            <h3>{d.name[locale]}</h3>
-            <span>{d.intro[locale]}</span>
-          </a>
-        ))}
-      </div>
-    </section>
-  )}
 
   <section class="block container" data-visa-promo hidden>
     <a class="visa-promo" href={localePath(locale, '/visa/')}>
       <span><strong>{t('visa.title')}</strong><span>{t('visa.lead')}</span></span>
       <span class="btn btn-gold">{t('nav.visa')} →</span>
     </a>
-  </section>
-
-  <section class="block container">
-    <div class="why">
-      <div><h3>{t('home.why1t')}</h3><p>{t('home.why1')}</p></div>
-      <div><h3>{t('home.why2t')}</h3><p>{t('home.why2')}</p></div>
-      <div><h3>{t('home.why3t')}</h3><p>{t('home.why3')}</p></div>
-    </div>
   </section>
 
   {widgets.map((w: any) => (
@@ -98,26 +37,9 @@ const widgets = (content.widgets || []).filter((w: any) => w.active !== false &&
   </div>
 
   <script>
-    import { getCurrency, getJson, money, t } from '../scripts/common';
+    import { getJson } from '../scripts/common';
     // show the visa services block only when the team has switched it on
     getJson<{ enabled: boolean }>('/visa').then((v) => { if (v.enabled) document.querySelector<HTMLElement>('[data-visa-promo]')!.hidden = false; }).catch(() => {});
-    // refresh "from" prices for deals in the traveler's currency (cheap, cached API)
-    async function refresh() {
-      const cur = getCurrency();
-      const tiles = [...document.querySelectorAll<HTMLElement>('[data-deal]')];
-      const origins = [...new Set(tiles.map((el) => el.dataset.deal!.split('-')[0]))];
-      for (const o of origins) {
-        try {
-          const r = await getJson<{ directions: { destination: string; price: number }[] }>(`/popular?origin=${o}&currency=${cur}`);
-          for (const el of tiles.filter((x) => x.dataset.deal!.startsWith(o + '-'))) {
-            const d = r.directions.find((x) => x.destination === el.dataset.deal!.split('-')[1]);
-            if (d) el.querySelector('[data-from-price]')!.textContent = `${t('home.from')} ${money(d.price, cur)}`;
-          }
-        } catch { /* keep build-time value */ }
-      }
-    }
-    refresh();
-    window.addEventListener('gl:currency', refresh);
     // Lazy-load partner widgets (allow-listed Travelpayouts hosts only) when they scroll into view
     const allowed = /^https:\/\/(tp\.media|tpwgt\.com|tpembd\.com|tpemd\.com|www\.travelpayouts\.com)\//;
     const io = new IntersectionObserver((entries) => entries.forEach((e) => {

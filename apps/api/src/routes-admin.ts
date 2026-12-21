@@ -172,6 +172,7 @@ adminRoutes.get('/meta', (c) => c.json({
   variables: REQUEST_VARS,
   deeplinkVariables: ['deeplink', 'provider_offer_id', 'sub_id', 'click_id', 'marker', 'affiliate_id', 'price', 'currency', 'airline', 'flight_number', 'depart_at', 'hotel_name', 'title', 'origin', 'destination', 'depart_date', 'return_date', 'adults', 'locale'],
   blank: blankDefinition('flights'),
+  blankHotels: blankDefinition('hotels'),
   travelpayoutsDefaults: BuiltinTravelpayoutsSchema.parse({}),
 }));
 
@@ -688,7 +689,7 @@ adminRoutes.put('/content/:key', role('manager'), async (c) => {
 
 adminRoutes.get('/settings', async (c) => {
   const app = c.get('app');
-  return c.json({ settings: await getSettings(app.db), deployHookConfigured: !!(await getPrivateSetting(app.db, 'deploy_hook')) });
+  return c.json({ settings: await getSettings(app.db), deployHookConfigured: !!(await getPrivateSetting(app.db, 'deploy_hook')), serverRebuild: !!app.rebuildSite });
 });
 
 adminRoutes.put('/settings', role('manager'), async (c) => {
@@ -713,6 +714,12 @@ adminRoutes.put('/settings/deploy-hook', role('super_admin'), async (c) => {
 
 adminRoutes.post('/settings/rebuild-site', role('manager'), async (c) => {
   const app = c.get('app');
+  if (app.rebuildSite) {
+    // self-hosted: the server builds the site itself (about a minute); answer right away
+    app.defer(app.rebuildSite().then((r) => { if (!r.ok) console.error('site rebuild failed:', r.message); }));
+    await audit(app.db, c.get('user'), 'site.rebuild_triggered', 'settings', null, { where: 'server' });
+    return c.json({ ok: true, status: 202 });
+  }
   const enc = await getPrivateSetting(app.db, 'deploy_hook');
   if (!enc) return c.json({ error: 'No deploy hook configured (Settings → Site rebuild)' }, 400);
   const url = await decryptSecret(enc, app.env.ENCRYPTION_KEY, 'deploy_hook');

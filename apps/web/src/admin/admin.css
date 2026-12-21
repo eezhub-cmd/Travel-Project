@@ -222,3 +222,11 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 /* Tamreer checks */
 .okmsg { background: var(--ok-bg); color: var(--ok); border-radius: 8px; padding: .55rem .8rem; margin: 0; }
 .t.facts th { width: 13rem; text-transform: none; letter-spacing: 0; font-size: .85rem; }
+
+/* Hotel APIs: "add a hotel API" option cards */
+.option-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: .8rem; margin-bottom: 1rem; }
+.option-grid .option { margin: 0; display: flex; flex-direction: column; gap: .35rem; }
+.option-grid .option p, .option-grid .option ul { margin: 0; }
+.option-grid .option ul { padding-inline-start: 1.1rem; }
+.option-grid .option .b { margin-top: auto; align-self: flex-start; }
+.hotel-apis h2 { margin-top: 1.2rem; }

@@ -88,6 +88,13 @@ beforeAll(async () => {
 });
 
 describe('admin security', () => {
+  it('answers the location question without a location where Cloudflare gives none', async () => {
+    const r = await app.request('/api/geo');
+    expect(r.status).toBe(200);
+    expect(r.headers.get('cache-control')).toContain('no-store');
+    expect(await r.json()).toEqual({ lat: null, lon: null, timezone: null });
+  });
+
   it('rejects setup twice, bad logins and missing CSRF', async () => {
     expect((await call('POST', '/api/admin/setup', { setupToken: 'setup-123', email: 'x@y.z', password: 'another long password' })).status).toBe(409);
     expect((await call('POST', '/api/admin/login', { email: 'owner@gracelink.example', password: 'wrong' }, { auth: false })).status).toBe(401);
@@ -115,6 +122,23 @@ describe('admin security', () => {
     expect(r.status).toBe(400);
     expect(r.json.issues.join('\n')).toMatch(/private|reserved|IP/);
     expect(r.json.issues.join('\n')).toMatch(/not_declared/);
+  });
+
+  it('offers a valid hotel starter template, and hotel API templates import and save', async () => {
+    const meta = await call('GET', '/api/admin/meta');
+    expect(meta.json.blankHotels.category).toBe('hotels');
+    expect(Object.keys(meta.json.blankHotels.mapping.fields)).toEqual(expect.arrayContaining(['hotel_name', 'price', 'currency', 'stars', 'image', 'deeplink']));
+    const created = await call('POST', '/api/admin/connectors', { kind: 'generic', definition: meta.json.blankHotels, note: 'created' });
+    expect(created.status).toBe(201);
+    expect(created.json.connector.category).toBe('hotels');
+    for (const f of ['liteapi-hotels.json', 'example-hotels-rest.json']) {
+      const file = JSON.parse(readFileSync(join(import.meta.dirname, '../../../examples/connectors', f), 'utf8'));
+      const r = await call('POST', '/api/admin/connectors/import', file);
+      expect(r.status, f).toBe(201);
+      expect(r.json.connector.enabled, f).toBe(false);
+      await call('DELETE', `/api/admin/connectors/${r.json.connector.id}`);
+    }
+    await call('DELETE', `/api/admin/connectors/${created.json.connector.id}`);
   });
 });
 

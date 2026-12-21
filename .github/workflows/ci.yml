@@ -41,3 +41,32 @@ jobs:
       - name: Bundle API Worker (dry run, no deploy)
         working-directory: apps/api
         run: npx wrangler deploy --dry-run --outdir dist
+
+  server-image:
+    # the self-hosted deployment (deploy/server): image builds, API starts, site gets published
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the Caddy config
+        run: |
+          for addr in ":80" "gracelinktravel.com"; do
+            docker run --rm -v "$PWD/deploy/server/Caddyfile:/etc/caddy/Caddyfile:ro" -e SITE_ADDRESS="$addr" caddy:2 \
+              caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          done
+
+      - name: Build the server image
+        run: docker build -f deploy/server/Dockerfile -t gracelink-api:ci .
+
+      - name: Start it and check the API and the published site
+        run: |
+          docker run -d --name gl -p 8787:8787 \
+            -e ENCRYPTION_KEY="$(openssl rand -base64 32)" -e SETUP_TOKEN=ci-setup-token-0123456789 \
+            -e IP_HASH_SALT=ci -e PUBLIC_SITE_URL=https://example.com gracelink-api:ci
+          for i in $(seq 1 30); do curl -fsS localhost:8787/api/health && break; sleep 2; done
+          curl -fsS localhost:8787/api/health
+          curl -fsS "localhost:8787/api/places?q=jed" | grep -q JED
+          for i in $(seq 1 30); do docker logs gl 2>&1 | grep -q "site built" && break; sleep 2; done
+          docker exec gl test -f /site/current/index.html
+          docker logs gl

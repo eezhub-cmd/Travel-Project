@@ -1,0 +1,65 @@
+# GraceLink: Caddy serves the public site and admin (built by the api container into the
+# "site" volume) and sends /api/* to the api container. Same origin, like on Cloudflare.
+#
+# SITE_ADDRESS (deploy/server/.env):
+#   your domain, e.g. gracelinktravel.com  → Caddy gets and renews the HTTPS certificate itself
+#                                            (list more with commas: "gracelinktravel.com, www.gracelinktravel.com")
+#   :80                                    → plain HTTP, for when another reverse proxy on the
+#                                            server (like labayak's Caddy) handles HTTPS
+{
+	servers {
+		# who may tell us the visitor's real IP: nobody by default; the proxy in front, if any
+		trusted_proxies static {$TRUSTED_PROXIES:127.0.0.1/32}
+	}
+}
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:8787 {
+			header_up X-Real-IP {client_ip}
+		}
+	}
+
+	handle {
+		root * /site/current
+
+		# security headers (same as apps/web/public/_headers on Cloudflare Pages)
+		header {
+			X-Content-Type-Options nosniff
+			Referrer-Policy strict-origin-when-cross-origin
+			Permissions-Policy "geolocation=(), camera=(), microphone=()"
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
+			-Server
+		}
+		@admin path /admin /admin/*
+		header @admin {
+			X-Robots-Tag "noindex, nofollow"
+			X-Frame-Options DENY
+			Cache-Control no-store
+			Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		}
+		@public not path /admin /admin/*
+		header @public {
+			X-Frame-Options SAMEORIGIN
+			Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://tp.media https://tpwgt.com https://tpembd.com https://tpemd.com https://www.travelpayouts.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; frame-src https:; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+		}
+		header /_astro/* Cache-Control "public, max-age=31536000, immutable"
+		# space scene maps and stills: the folder name carries the version (v1), so they never change
+		header /space/* Cache-Control "public, max-age=31536000, immutable"
+		header /brand/* Cache-Control "public, max-age=604800"
+
+		# Cloudflare-only file, not a page
+		respond /_headers 404
+
+		try_files {path} {path}/index.html {path}.html
+		file_server
+	}
+
+	handle_errors 404 {
+		root * /site/current
+		rewrite * /404.html
+		file_server
+	}
+}
