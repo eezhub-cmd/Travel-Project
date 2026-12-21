@@ -126,7 +126,9 @@ export function initCheckout() {
     exp.hidden = !q.expires_at;
     if (q.expires_at) exp.textContent = t('co.expires', { time: new Date(q.expires_at).toLocaleTimeString(document.documentElement.lang === 'ar' ? 'ar-SA-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit' }) });
     const termsLink = $<HTMLAnchorElement>('[data-terms-link]', root)!;
-    termsLink.href = q.terms_url.startsWith('/') ? localeHref(q.terms_url) : q.terms_url;
+    // only a path on this site or an https:// page (the server checks this too)
+    if (/^\/(?![\/\\])\S*$/.test(q.terms_url)) termsLink.href = localeHref(q.terms_url);
+    else if (/^https:\/\/[^\s/?#\\]+(?:[/?#]\S*)?$/i.test(q.terms_url)) termsLink.href = q.terms_url;
   };
 
   const renderForm = (q: Quote) => {

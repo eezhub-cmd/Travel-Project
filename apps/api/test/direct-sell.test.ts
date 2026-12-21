@@ -154,6 +154,13 @@ describe('direct selling: setup', () => {
     // duplicate rule ids are refused
     const dup = { id: 'a', percent: 1 };
     expect((await call('PUT', '/api/admin/selling', { ...setup, markupRules: [dup, dup] })).status).toBe(400);
+    // the terms link is put in an href on the checkout page: script URLs are refused
+    for (const termsUrl of ['javascript:alert(1)', ' javascript:alert(1)', 'data:text/html,x', '//evil.example/terms', 'http://example.com/terms']) {
+      const bad = await call('PUT', '/api/admin/selling', { ...setup, checkout: { ...setup.checkout, termsUrl } });
+      expect(bad.status, termsUrl).toBe(400);
+    }
+    expect((await call('PUT', '/api/admin/selling', { ...setup, checkout: { ...setup.checkout, termsUrl: 'https://gracelinktravel.com/legal/terms' } })).status).toBe(200);
+    expect((await call('PUT', '/api/admin/selling', setup)).status).toBe(200);
   });
 });
 

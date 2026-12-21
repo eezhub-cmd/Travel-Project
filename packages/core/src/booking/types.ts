@@ -128,6 +128,11 @@ export const CompanySchema = z.object({
 });
 export type Company = z.infer<typeof CompanySchema>;
 
+/** A link the site may put in an href: a path on this site, or an https:// URL (never javascript:, data:, //host…). */
+export function isSafeLink(u: string): boolean {
+  return /^\/(?![\/\\])[^\s]*$/.test(u) || /^https:\/\/[^\s/?#\\]+(?:[/?#][^\s]*)?$/i.test(u);
+}
+
 export const SellSetupSchema = z.object({
   /** master switch: show "Book now" on directly bookable offers */
   enabled: z.boolean().default(false),
@@ -162,7 +167,7 @@ export const SellSetupSchema = z.object({
   }).default({}),
   checkout: z.object({
     /** where the "Terms and conditions" checkbox links to */
-    termsUrl: z.string().max(300).default('/terms/'),
+    termsUrl: z.string().trim().max(300).refine(isSafeLink, 'Use a page on this site (e.g. /terms/) or an https:// link').default('/terms/'),
     /** keep passport numbers this many days after the last flight, then erase them */
     passportRetentionDays: z.number().int().min(1).max(3650).default(90),
     /** currencies customers may be charged in (the offer's currency must be one of them) */

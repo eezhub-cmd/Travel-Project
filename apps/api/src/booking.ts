@@ -479,9 +479,10 @@ export async function quoteSupplierCancel(app: AppContext, b: BookingRow): Promi
 }
 
 export async function confirmSupplierCancel(app: AppContext, b: BookingRow, quoteId: string, user: { id: string; email: string }): Promise<CancelQuote> {
+  if (!b.supplier_order_id) throw new CheckoutError('There is no airline booking to cancel');
   const sup = await supplierFor(app, b.connector_id);
   let q: CancelQuote;
-  try { q = await sup.adapter.confirmCancel(quoteId, sup.ctx); }
+  try { q = await sup.adapter.confirmCancel(quoteId, b.supplier_order_id, sup.ctx); }
   catch (e) {
     if (e instanceof UnknownOutcomeError) await bookingEvent(app, b.id, user.email, 'supplier', `Cancellation outcome unknown: ${e.message}`);
     throw new CheckoutError((e as Error).message, 409, 'supplier');

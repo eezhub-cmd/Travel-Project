@@ -52,6 +52,8 @@ export interface SupplierOrder {
 
 export interface CancelQuote {
   quote_id: string;
+  /** the supplier order this quote cancels */
+  order_id: string;
   refund_minor: number;
   currency: string;
   /** where the supplier sends the refund (e.g. "balance") */
@@ -73,7 +75,8 @@ export interface BookingSupplier {
   createOrder(input: SupplierOrderInput, ctx: AdapterContext): Promise<SupplierOrder>;
   getOrder(orderId: string, ctx: AdapterContext): Promise<SupplierOrder>;
   quoteCancel(orderId: string, ctx: AdapterContext): Promise<CancelQuote>;
-  confirmCancel(quoteId: string, ctx: AdapterContext): Promise<CancelQuote>;
+  /** Confirms a cancellation quote, after checking it belongs to `orderId`. */
+  confirmCancel(quoteId: string, orderId: string, ctx: AdapterContext): Promise<CancelQuote>;
 }
 
 export type BookableAdapter = ProviderAdapter & BookingSupplier;

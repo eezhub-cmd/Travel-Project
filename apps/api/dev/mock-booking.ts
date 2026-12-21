@@ -171,6 +171,11 @@ export function createBookingMock(opts: BookingMockOptions) {
       state.cancellations.set(c.id, c);
       return json({ data: c }, 201);
     }
+    m = path.match(/^\/air\/order_cancellations\/(ore_[a-z0-9]+)$/);
+    if (method === 'GET' && m) {
+      const c = state.cancellations.get(m[1]);
+      return c ? json({ data: c }) : duffelError(404, 'not_found', 'Cancellation not found');
+    }
     m = path.match(/^\/air\/order_cancellations\/(ore_[a-z0-9]+)\/actions\/confirm$/);
     if (method === 'POST' && m) {
       const c = state.cancellations.get(m[1]);

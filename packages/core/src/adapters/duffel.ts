@@ -364,6 +364,7 @@ export class DuffelAdapter implements ProviderAdapter, BookingSupplier {
     const currency = String(c?.refund_currency || '').toUpperCase();
     return {
       quote_id: String(c.id),
+      order_id: String(c?.order_id || ''),
       refund_minor: c?.refund_amount != null && /^[A-Z]{3}$/.test(currency) ? toMinor(String(c.refund_amount), currency) : 0,
       currency,
       refund_to: String(c?.refund_to || ''),
@@ -378,8 +379,11 @@ export class DuffelAdapter implements ProviderAdapter, BookingSupplier {
     return this.toQuote(j.data);
   }
 
-  async confirmCancel(quoteId: string, ctx: AdapterContext): Promise<CancelQuote> {
+  async confirmCancel(quoteId: string, orderId: string, ctx: AdapterContext): Promise<CancelQuote> {
     if (!/^[A-Za-z0-9_]{1,80}$/.test(quoteId)) throw new SupplierRefusedError('Invalid cancellation id');
+    // the quote must cancel this booking's order, not another one
+    const quote = this.toQuote((await this.call(ctx, 'GET', `/air/order_cancellations/${quoteId}`, 'cancel_get'))?.data);
+    if (!orderId || quote.order_id !== orderId) throw new SupplierRefusedError('This cancellation quote is for a different airline order', 'quote_order_mismatch');
     let res: SafeResponse;
     try {
       res = await ctx.fetch({ url: `${this.apiBase}/air/order_cancellations/${quoteId}/actions/confirm`, method: 'POST', headers: this.headers(ctx, false) }, 'cancel_confirm');

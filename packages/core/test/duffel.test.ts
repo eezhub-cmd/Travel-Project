@@ -130,9 +130,16 @@ describe('Duffel adapter', () => {
   });
 
   it('quotes and confirms a cancellation', async () => {
-    const { ctx, calls } = fakeCtx((req) => ({ status: req.url.endsWith('/confirm') ? 200 : 201, body: { data: { id: 'ore_1', refund_amount: '362.37', refund_currency: 'GBP', refund_to: 'balance', expires_at: '2027-01-01T00:00:00Z' } } }));
-    expect(await a.quoteCancel('ord_1', ctx)).toMatchObject({ quote_id: 'ore_1', refund_minor: 36237, refund_to: 'balance' });
-    await a.confirmCancel('ore_1', ctx);
-    expect(calls[1].url).toBe('https://api.duffel.com/air/order_cancellations/ore_1/actions/confirm');
+    const { ctx, calls } = fakeCtx((req) => ({ status: req.method === 'POST' && !req.url.endsWith('/confirm') ? 201 : 200, body: { data: { id: 'ore_1', order_id: 'ord_1', refund_amount: '362.37', refund_currency: 'GBP', refund_to: 'balance', expires_at: '2027-01-01T00:00:00Z' } } }));
+    expect(await a.quoteCancel('ord_1', ctx)).toMatchObject({ quote_id: 'ore_1', order_id: 'ord_1', refund_minor: 36237, refund_to: 'balance' });
+    await a.confirmCancel('ore_1', 'ord_1', ctx);
+    expect(calls[1].url).toBe('https://api.duffel.com/air/order_cancellations/ore_1');
+    expect(calls[2].url).toBe('https://api.duffel.com/air/order_cancellations/ore_1/actions/confirm');
+  });
+
+  it('refuses to confirm a cancellation quote for another order', async () => {
+    const { ctx, calls } = fakeCtx(() => ({ status: 200, body: { data: { id: 'ore_2', order_id: 'ord_other', refund_amount: '10.00', refund_currency: 'GBP', refund_to: 'balance' } } }));
+    await expect(a.confirmCancel('ore_2', 'ord_1', ctx)).rejects.toMatchObject({ code: 'quote_order_mismatch' });
+    expect(calls.some((c) => c.url.endsWith('/confirm'))).toBe(false);
   });
 });

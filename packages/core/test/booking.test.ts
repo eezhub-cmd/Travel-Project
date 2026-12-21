@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   allocate, assertBalanced, canMove, checkInvoice, checkPassengers, ContactInputSchema, costEntry, DEFAULT_ACCOUNTS, feeEntry, formatMoney, fromMinor,
-  invoiceNumber, journalCsv, MarkupRuleSchema, PassengerInputSchema, priceOffer, profitAndLoss, refundEntry, renderInvoiceHtml, saleEntry, SellSetupSchema,
+  invoiceNumber, isSafeLink, journalCsv, MarkupRuleSchema, PassengerInputSchema, priceOffer, profitAndLoss, refundEntry, renderInvoiceHtml, saleEntry, SellSetupSchema,
   supplierRefundEntry, toMinor, trialBalance, vatInMargin, vatReport, type InvoiceDoc, type JournalEntry, type LedgerLine,
 } from '../src';
 
@@ -102,6 +102,13 @@ describe('passengers', () => {
   it('validates contact details', () => {
     expect(ContactInputSchema.parse({ email: ' A@Example.com ', phone: '+447350490078' }).email).toBe('a@example.com');
     expect(ContactInputSchema.safeParse({ email: 'a@example.com', phone: '07350 490078' }).success).toBe(false);
+  });
+});
+
+describe('safe links', () => {
+  it('allows site paths and https links only', () => {
+    for (const ok of ['/terms/', '/ar/terms/?x=1#a', 'https://gracelinktravel.com/terms', 'https://example.com']) expect(isSafeLink(ok), ok).toBe(true);
+    for (const bad of ['javascript:alert(1)', 'JAVASCRIPT:alert(1)', 'data:text/html,x', '//evil.example', '/\\evil.example', 'http://example.com', 'https:///x', 'https://a b', 'terms', 'vbscript:x', ' /terms/']) expect(isSafeLink(bad), bad).toBe(false);
   });
 });
 
