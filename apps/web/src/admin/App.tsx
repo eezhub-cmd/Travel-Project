@@ -53,7 +53,7 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
         </div>
         <div class="brand-a">Admin</div>
         <h1>{needsSetup ? 'Create the super admin' : 'Sign in'}</h1>
-        {needsSetup && <p class="muted">First run. Enter the SETUP_TOKEN configured on the backend (wrangler secret).</p>}
+        {needsSetup && <p class="muted">First run. Enter the setup token: on your own server it was printed at the end of the install, and is <code>SETUP_TOKEN</code> in <code>deploy/server/.env</code> (show it with <code>sudo grep SETUP_TOKEN deploy/server/.env</code>). On Cloudflare it is the <code>SETUP_TOKEN</code> secret you set.</p>}
         {needsSetup && <Field label="Setup token"><Text type="password" value={setupToken} onInput={setSetupToken} /></Field>}
         <Field label="Email"><Text type="email" value={email} onInput={setEmail} autocomplete="username" /></Field>
         <Field label="Password" hint={needsSetup ? 'At least 12 characters' : undefined}><Text type="password" value={password} onInput={setPassword} autocomplete={needsSetup ? 'new-password' : 'current-password'} /></Field>
