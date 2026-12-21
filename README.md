@@ -1,13 +1,18 @@
-# GraceLink Travel & Tourism: travel metasearch
+# GraceLink Travel & Tourism: online travel agency and metasearch
 
-Travellers search flights, hotels and other travel products, compare prices from affiliate partners, and are redirected to the partner to book. GraceLink earns commission through affiliate tracking. Partners are connected from the admin panel without code changes or redeploys; Travelpayouts (Aviasales) is built in.
+GraceLink Travel is two things on one site, run by Grace Link Travel & Tourism Company Ltd. (UK):
+- **An online travel agency.** Customers book and pay for flights on gracelinktravel.com. GraceLink orders the tickets from a booking supplier (Duffel is built in; Amadeus and Sabre slot in once their contracts exist), takes the payment by card through Stripe, issues the invoice, and keeps the books.
+- **A metasearch site.** Results from affiliate partners are shown next to GraceLink's own fares; the traveller is redirected to the partner to book, and GraceLink earns commission. Partners are connected from the admin panel without code changes or redeploys; Travelpayouts (Aviasales) is built in.
+
+The admin panel has sales reports, bookings with staff actions, invoices and credit notes, double-entry accounting with VAT and profit-and-loss reports, pricing rules, and everything for partners and site content.
 
 ```
 apps/web       Public site (Astro, static) + admin panel (Preact SPA at /admin) → Cloudflare Pages
 apps/api       Backend (Hono on a Cloudflare Worker) + D1 database          → Cloudflare Workers
 packages/core  Shared engine: normalized schema, templates, JSONPath/XPath mapping,
                SSRF-safe HTTP, auth (API key/Bearer/Basic/OAuth2/HMAC), generic connector,
-               Travelpayouts adapter, merge/de-dupe/sort
+               Travelpayouts and Duffel adapters, merge/de-dupe/sort,
+               booking domain (pricing, money, invoices, double-entry accounting, Stripe)
 examples/      Connector export files used in the guide below
 ```
 
@@ -18,15 +23,21 @@ See [REPORT.md](REPORT.md) for the stack decision, the normalized schema, Travel
 ```
 Browser ──► Cloudflare Pages (static pages + /admin)
               └─ /api/*  Pages Function ──(service binding, same origin)──► Worker "gracelink-api"
-                                                                              ├─ D1 (connectors, encrypted secrets, clicks, conversions, logs, CMS)
+                                                                              ├─ D1 (connectors, encrypted secrets, clicks, conversions, logs, CMS,
+                                                                              │      bookings, payments, invoices, ledger)
                                                                               ├─ Cache API (search + provider caches)
-                                                                              └─ partner APIs (parallel, rate-limited, time-boxed)
+                                                                              ├─ partner APIs (parallel, rate-limited, time-boxed)
+                                                                              ├─ Duffel (fares, orders, cancellations)
+                                                                              ├─ Stripe (checkout, capture, refunds) ◄── webhook
+                                                                              └─ Cloudflare Email Service (booking confirmations)
 ```
 
 - `POST /api/search` calls every enabled connector for the category in parallel, skips the ones that are slow, failing or rate-limited, converts currencies, merges duplicates (keeping the cheapest and listing the others as alternatives), caches the merged result and stores it for 6 hours so redirects can be rebuilt on the server.
 - `GET /api/go/:searchId/:offerId` builds the partner deep link on the server with a fresh sub-ID, checks the host against the connector's allow-list, logs the click and answers with a 302. Failed redirects are logged and sent to `/redirect-error/`.
 - `GET|POST /api/postback/:connectorId/:token` receives conversion and commission postbacks and matches them to clicks by sub-ID.
-- A cron trigger every 15 minutes updates connector health and prunes old logs.
+- `GET /api/checkout/quote` re-prices a GraceLink fare with the supplier; `POST /api/checkout/book` stores the passengers (encrypted) and opens a Stripe Checkout page; `POST /api/payments/stripe/webhook` moves the booking on once the card is authorised. See [Direct selling](#direct-selling-own-ota).
+- `POST /api/booking/lookup` and `POST /api/booking/invoice` let customers see their booking and invoice with their reference and email.
+- A cron trigger every 15 minutes updates connector health, finishes bookings whose webhook never came, expires unpaid checkouts, erases passport details after the retention period and prunes old logs.
 
 ## Local development
 
@@ -44,6 +55,8 @@ npm run mock --workspace apps/api   # optional: fake hotel partner on :8790 (nee
 #   it also mocks Tamreer (Muqeem visa checks): set DEV_TAMREER_BASE=http://localhost:8790 in apps/api/.dev.vars, then use App ID TestApp1 / App Key test-app-key-123
 ```
 
+To try direct booking without real Duffel or Stripe accounts, set `DEV_ALLOW_PRIVATE_NETWORK=true` and `DEV_BOOKING_MOCK=true` in `apps/api/.dev.vars`. The dev API then serves a fake Duffel and a fake Stripe under `/__mock`. In the admin panel, save the Duffel token `duffel_test_localmock` (Booking suppliers → Duffel) and the Stripe secret key `sk_test_localmock1234` with any webhook secret of the form `whsec_` plus 10 characters (Payments). Then switch on online booking under Selling & pricing. The fake Stripe page has a "Pay" button that confirms at once. The mock only runs when `ENVIRONMENT=development`.
+
 Open http://localhost:4321/admin/, enter the `SETUP_TOKEN` from `.dev.vars`, and create the super admin.
 
 To run the real Workers runtime locally instead: `npm run db:migrate:local --workspace apps/api` then `npm run dev:worker --workspace apps/api`.
@@ -51,7 +64,7 @@ To run the real Workers runtime locally instead: `npm run db:migrate:local --wor
 Checks:
 
 ```bash
-npm test               # 37 tests: engine, mapping, SSRF, auth, Travelpayouts adapter, API end to end
+npm test               # 138 tests: engine, mapping, SSRF, auth, adapters, pricing, invoices, ledger, Stripe, booking flow, API end to end
 npm run typecheck      # core, API, site and the Pages Function
 npm run build:web
 ```
@@ -69,6 +82,7 @@ Non-secret variables (`vars`):
 | `ENVIRONMENT` | `production` | `development` relaxes cookie names for localhost only |
 | `PUBLIC_SITE_URL` | `https://gracelinktravel.com` | Origin of the public site: used in postback URLs, redirect-error links and the admin Origin check. **Set your real domain.** |
 | `ALLOWED_ORIGINS` | *(empty)* | Comma-separated extra origins allowed for CORS. Leave empty when the site calls the API through the Pages proxy (recommended). |
+| `EMAIL_FROM` | `bookings@gracelinktravel.com` | Sender of booking confirmation emails. Its domain must be onboarded to Cloudflare Email Service (see Deployment). |
 
 Secrets (set with `wrangler secret put`, never in files):
 
@@ -78,9 +92,9 @@ Secrets (set with `wrangler secret put`, never in files):
 | `SETUP_TOKEN` | One-time token required to create the first super admin. |
 | `IP_HASH_SALT` | Salt for hashing IP addresses in logs (no raw IPs are stored). |
 
-Bindings: D1 database `DB`, Rate Limiting `RL_PUBLIC` (60 requests/minute per IP on public endpoints, on top of the admin-configurable per-minute search limit), cron `*/15 * * * *`.
+Bindings: D1 database `DB`, Rate Limiting `RL_PUBLIC` (60 requests/minute per IP on public endpoints, on top of the admin-configurable per-minute search limit), Email Service `EMAIL` (`send_email`), cron `*/15 * * * *`.
 
-Partner credentials are **not** environment variables. They are entered in the admin panel, encrypted, shown masked, and never sent to the browser.
+Partner, Duffel and Stripe credentials are **not** environment variables. They are entered in the admin panel, encrypted, shown masked, and never sent to the browser.
 
 ### Site (`apps/web`)
 
@@ -130,9 +144,19 @@ The menu bar stays fixed at the top of the screen on every page. Over the openin
 
 ## Deployment
 
-There are two ways to run it:
-- **Your own server:** see [deploy/server/README.md](deploy/server/README.md). It runs on one Linux server with Docker, like the one behind labayak.com. `./setup.sh <domain>` then `./deploy.sh`, and Caddy handles HTTPS. It can also sit behind a reverse proxy that is already on the server.
-- **Cloudflare:** the steps below. The test server already runs this way; see [Test server (staging)](#test-server-staging).
+The recommended home is **Cloudflare on gracelinktravel.com**, described below. It uses:
+
+| Cloudflare product | What it does here |
+|---|---|
+| Workers | The API (`apps/api`): search, checkout, bookings, admin |
+| D1 | The database: connectors, encrypted keys, bookings, payments, invoices, ledger, content |
+| Pages + a Pages Function | The site and admin panel, with `/api/*` sent to the Worker on the same domain |
+| Workers Rate Limiting | Per-IP limits on public endpoints |
+| Cron Triggers | Every 15 minutes: booking clean-up, health checks, data retention |
+| Cache API | Cached searches and partner responses |
+| Email Service | Booking confirmation emails |
+
+Running it on your own Linux server instead (like labayak.com) is also possible: see [deploy/server/README.md](deploy/server/README.md). Booking confirmation emails need Cloudflare Email Service, so on your own server they are not sent (the booking's history says so) until another email sender is added.
 
 ### 1. Backend: Cloudflare Worker + D1
 
@@ -141,14 +165,25 @@ cd apps/api
 npx wrangler login
 npx wrangler d1 create gracelink            # copy the database_id into wrangler.jsonc
 npm run db:migrate:remote
-npx wrangler secret put ENCRYPTION_KEY      # openssl rand -base64 32
+npx wrangler secret put ENCRYPTION_KEY      # openssl rand -base64 32  (keep a safe copy)
 npx wrangler secret put SETUP_TOKEN         # a long random string
 npx wrangler secret put IP_HASH_SALT        # another random string
-# edit "vars" in wrangler.jsonc: PUBLIC_SITE_URL = your site origin
+# "vars" in wrangler.jsonc already use https://gracelinktravel.com and bookings@gracelinktravel.com
 npm run deploy
 ```
 
-### 2. Site: Cloudflare Pages
+### 2. Booking emails: Cloudflare Email Service
+
+The sender domain has to be onboarded once:
+
+```bash
+npx wrangler email sending enable gracelinktravel.com
+npx wrangler email sending list             # gracelinktravel.com should be listed
+```
+
+This adds the DNS records Cloudflare needs to send for the domain. If gracelinktravel.com already sends email through another service (for example a Hostinger mailbox), check the domain's SPF record afterwards: there must be a single SPF record that includes both senders.
+
+### 3. Site: Cloudflare Pages
 
 The site is static. `/api/*` is served by the Pages Function in `apps/web/functions/api/[[path]].ts`, which forwards to the Worker through a **service binding** named `API` (declared in `apps/web/wrangler.toml`). Same origin means the admin session cookie can be `SameSite=Strict` and no CORS is needed.
 
@@ -157,7 +192,7 @@ Direct upload (simplest):
 ```bash
 npm install
 SITE_URL=https://gracelinktravel.com API_BUILD_URL=https://gracelink-api.<account>.workers.dev npm run build:web
-cd apps/web && npx wrangler pages deploy dist --project-name gracelink-web
+cd apps/web && npx wrangler pages deploy dist --project-name gracelink-web --branch main
 ```
 
 Git integration (needed for the admin "Rebuild site" button, because Pages deploy hooks only exist for Git-connected projects):
@@ -165,51 +200,104 @@ Git integration (needed for the admin "Rebuild site" button, because Pages deplo
 - Root directory: `apps/web`
 - Build command: `cd ../.. && npm ci && npm run build:web`
 - Build output directory: `dist`
-- Variables: `SITE_URL`, `API_BUILD_URL`, and `NODE_VERSION=22`
+- Production branch: `main`
+- Variables: `SITE_URL=https://gracelinktravel.com`, `API_BUILD_URL`, and `NODE_VERSION=22`
 - Service binding: Settings → Bindings → Service binding `API` → `gracelink-api` (or keep it in `wrangler.toml`)
 - Then create a deploy hook (Settings → Builds → Deploy hooks) and paste it in **Admin → Settings → Site rebuild**.
 
-Add your custom domain to the Pages project, open `https://<domain>/admin/`, enter `SETUP_TOKEN` and create the super admin.
+Builds of other branches are preview builds: they get `noindex` on every page and a `robots.txt` that blocks everything, so they never compete with the real site in search engines. They use the same API, so treat them as internal.
 
-### 3. First configuration in the admin panel
+### 4. Domain: gracelinktravel.com
+
+In the Pages project, open **Custom domains** and add `gracelinktravel.com` and `www.gracelinktravel.com`. Cloudflare then points the domain at the new site.
+
+**Today gracelinktravel.com shows a website hosted at Hostinger.** Adding the domain to Pages replaces the records for `gracelinktravel.com` and `www`, so that site stops being shown there. Email (MX) records are not changed. Do this step when you are ready to switch.
+
+Optional extra lock on the admin panel: Cloudflare Zero Trust → Access → add a self-hosted application for `gracelinktravel.com/admin` and `gracelinktravel.com/api/admin`, allowing only your team's email addresses. Do not put `/api/payments/stripe/webhook` behind Access, or Stripe cannot reach it.
+
+### 5. First configuration in the admin panel
+
+Open `https://gracelinktravel.com/admin/`, enter `SETUP_TOKEN` and create the super admin. Then:
 
 1. **API connectors → Aviasales (Travelpayouts)**: enter your Partner ID (marker), save the API token, run **Test request**, then switch it on.
 2. **Settings**: check currencies and replace the placeholder exchange rates (only SAR/USD is a real peg).
 3. **Content**: review contacts, popular routes (shown as related routes on route pages) and destinations (their own pages), add Travelpayouts widget script URLs if you want widgets, then **Rebuild site**. The home page no longer lists deals, popular routes or destinations; deals saved in the admin are kept but not shown.
-4. **Users & audit**: add managers (manage connectors, content, settings) and viewers (read-only).
-5. **GraceLink fares** (optional): flights your own team issues, booked over WhatsApp. See the next section.
-6. **Visa services** (optional): KSA exit/re-entry and related requests, sent to your team on WhatsApp, and instant visa checks through Muqeem's Tamreer API. See [Visa services](#visa-services-ksa-visa-requests-on-whatsapp-and-instant-visa-checks).
-7. **Hotel APIs** (optional): connect hotel partners: LiteAPI in one click, or any other hotel API with the wizard. See [Hotel APIs](#hotel-apis).
+4. **Users & audit**: add managers (manage connectors, content, settings, bookings) and viewers (read-only).
+5. **Direct selling** (to sell tickets yourself): Duffel, Stripe, company and VAT details, pricing, then switch on online booking. See [Direct selling](#direct-selling-own-ota).
+6. **GraceLink fares** (optional): flights your own team issues, booked over WhatsApp. See [GraceLink fares](#gracelink-fares-flights-issued-by-your-team-booked-over-whatsapp).
+7. **Visa services** (optional): KSA exit/re-entry and related requests, sent to your team on WhatsApp, and instant visa checks through Muqeem's Tamreer API. See [Visa services](#visa-services-ksa-visa-requests-on-whatsapp-and-instant-visa-checks).
+8. **Hotel APIs** (optional): connect hotel partners: LiteAPI in one click, or any other hotel API with the wizard. See [Hotel APIs](#hotel-apis).
 
-Updating an existing deployment: run `npm run db:migrate:remote` in `apps/api` before `npm run deploy`, so new migrations (such as `0002_own_booking.sql`, `0003_visa_requests.sql` and `0004_tamreer.sql`) are applied.
+Updating an existing deployment: run `npm run db:migrate:remote` in `apps/api` before `npm run deploy`, so new migrations (`0002_own_booking.sql` to `0005_direct_sell.sql`) are applied.
 
-## Test server (staging)
+## Direct selling (own OTA)
 
-A live test copy of the whole platform runs on Cloudflare, separate from production. It rebuilds by itself on every push to any branch except `main`.
+GraceLink sells flights itself: the customer pays GraceLink, GraceLink buys the ticket from a booking supplier and keeps the difference as its margin.
 
-| Part | Where | What it uses |
-| --- | --- | --- |
-| Site | `https://claude-gracious-feynman-8ixz.gracelink-web.pages.dev` (Pages project `gracelink-web`, preview deployments) | `[env.preview]` in `apps/web/wrangler.toml` binds `/api` to the staging Worker |
-| Admin | the site's `/admin/` | first run asks for the staging `SETUP_TOKEN` |
-| Backend | `https://gracelink-api-staging.gracelink.workers.dev` (Worker `gracelink-api-staging`) | `env.staging` in `apps/api/wrangler.jsonc` |
-| Database | D1 `gracelink-staging` (Western Europe) | its own data: connectors, keys, users, clicks and content are not shared with production |
+### How a booking goes
 
-How it works:
+1. Search results show GraceLink's own fares (from Duffel) marked "Sold by GraceLink" with a **Book now** button, next to partner results with **Book on [partner]**.
+2. **Checkout** (`/checkout/`): the fare is re-priced with Duffel, the customer enters passengers (names as in the passport; passport details when the airline needs them), contact details and accepts the terms.
+3. **Payment**: the customer pays on Stripe's own page. The card is only **authorised** (held), not charged yet. Card numbers never reach GraceLink.
+4. **Ticketing**: when Stripe reports the authorisation (webhook), GraceLink orders the ticket from Duffel.
+   - Duffel confirms: the card is charged, the invoice is issued, the sale is entered in the books and the customer gets a confirmation email.
+   - Duffel refuses (fare gone, price changed): the hold on the card is released. The customer pays nothing.
+   - The outcome is unclear (timeout, network error): the booking goes to **Needs attention** and nobody is charged until a person checks Duffel. GraceLink never orders twice by guessing.
+5. **Manage booking** (`/booking/`): the customer sees the booking, tickets and invoice with the booking reference (GL + 8 characters) and their email.
 
-- **Site builds (Cloudflare Pages Git integration):**
-  - Root directory `apps/web`, build command `cd ../.. && npm ci && npm run build:web`, output `dist`.
-  - Every branch except `main` gets a preview deployment. The address is the branch name shortened to 28 characters, followed by `.gracelink-web.pages.dev`.
-  - Production deployments of `main` are switched off until production is set up.
-- **Backend builds (Workers Builds):** the trigger "Staging (every branch except main)" runs `npm ci` and then `npm run deploy:staging` (in `apps/api`). That applies new database migrations first, then deploys.
-- **Test-site builds stay out of search engines:** a Pages build of any branch other than `PRODUCTION_BRANCH` (default `main`) adds `noindex` to every page, serves a `robots.txt` that blocks everything, and reads its build data from the staging API. `SITE_NOINDEX=1` does the same for any other build. Cloudflare also sends `X-Robots-Tag: noindex` on preview addresses.
-- **Secrets:** the staging Worker has its own `ENCRYPTION_KEY`, `IP_HASH_SALT` and `SETUP_TOKEN`, set on Cloudflare only. Keys saved in the staging admin can't be read by production, and the reverse is true too.
-- **Your current live site isn't touched:** the `gracelink-website` Worker and your DNS are left alone.
+Each booking moves through these statuses, each move checked against the current one so two processes can never both act on a booking:
 
-Deploying by hand instead (needs `npx wrangler login`): `npm run deploy:staging --workspace apps/api` for the backend, and `SITE_NOINDEX=1 API_BUILD_URL=https://gracelink-api-staging.gracelink.workers.dev npm run build:web && cd apps/web && npx wrangler pages deploy dist --project-name gracelink-web --branch staging` for the site.
+| Status | Meaning |
+|---|---|
+| Awaiting payment | Checkout created, the customer is on Stripe's page |
+| Authorised | Card held, not charged |
+| Booking | Ordering from the supplier |
+| Confirmed | Ticket issued and card charged |
+| Failed | Supplier refused; hold released |
+| Expired | Not paid in time |
+| Cancelled | Cancelled after confirmation (see refunds) |
+| Needs attention | Outcome unknown or partly done: a person must check |
 
-Testing from another branch: its site address will differ. Change `PUBLIC_SITE_URL` in `env.staging` (used for click-tracking redirects and postback links) if you want that branch to be the main test site.
+### Setting it up
 
-Want the test site private? In the Pages project, under Settings → General → Access policy, switch on Cloudflare Access for preview deployments. Only people you allow by email can then open it.
+1. **Booking suppliers → Duffel → Open connector.** Save an access token from the Duffel dashboard (Developers → Access tokens). A `duffel_test_` token books test flights only; use it until the whole flow works. Run **Test request**, then switch it on. For real tickets you need a live token and enough money in your Duffel balance.
+2. **Payments.** Super admins save the Stripe **secret key** and **webhook signing secret**. In the Stripe dashboard (Developers → Webhooks), add the endpoint shown on that page, `https://gracelinktravel.com/api/payments/stripe/webhook`, with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `refund.updated`. **Test Stripe** checks the key.
+3. **Selling & pricing → Company.** Legal name, address, company number and VAT number as they should appear on invoices. Default: Grace Link Travel & Tourism Company Ltd., base currency GBP.
+4. **Selling & pricing → Pricing.** A default markup (percentage, fixed amount per booking or per passenger) and optional rules by airline, route, cabin or supplier, checked in order. The preview shows the customer price, your margin and VAT for any fare.
+5. **VAT.** Choose how VAT applies to your margin: "none", or "margin includes VAT" at a rate you set (as in the UK Tour Operators' Margin Scheme). **Your accountant decides which applies**; nothing here is tax advice. VAT can be shown on invoices only once a VAT number is saved.
+6. **Invoices.** Invoice and credit-note prefixes (numbers run without gaps: `GLT-2026-000001`), footer, terms, the terms link shown at checkout, how long passport details are kept after the trip (default 90 days), and the currencies customers can pay in.
+7. **Selling & pricing → Online booking: on.** The checklist above the switch shows anything still missing.
+
+### Running the business in the admin panel
+
+- **Sales overview:** sales, margin, VAT, card fees, refunds and net margin per currency for any date range; checkouts and conversion; daily sales; top routes, airlines and suppliers.
+- **Bookings:** every booking by status, with search. A booking shows its trip, passengers (passport numbers masked), payments, invoices, journal entries and full history. Managers can:
+  - retry or re-check a booking with the supplier;
+  - resolve **Needs attention** by attaching the supplier order (then the card is charged) or releasing the card hold;
+  - cancel with the airline: GraceLink first shows Duffel's refund quote, then confirms it;
+  - refund all or part of the payment through Stripe, which issues a credit note;
+  - resend the confirmation email and add notes for the team.
+- **Invoices:** invoices and credit notes, printable, with CSV export.
+- **Accounting:** double-entry books in each currency. Every sale, card fee, refund and supplier cost is posted automatically, once (a repeated event cannot post twice). Reports: profit and loss, VAT, trial balance (shows whether the books balance). Also: journal with CSV export, manual journal entries (must balance) and reversals, and your own accounts next to the standard ones.
+
+### Who can do what
+
+| Role | Sales, bookings, invoices, accounting | Booking actions, pricing, company, VAT | Stripe keys |
+|---|---|---|---|
+| Viewer | read | | |
+| Manager | read | yes | |
+| Super admin | read | yes | yes |
+
+Passenger details are encrypted in the database. Managers see birth dates and the last 4 digits of passport numbers; viewers see names only. Passport details are erased automatically after the retention period. Bookings that never happened lose their passenger details after 30 days.
+
+### More suppliers
+
+Every booking supplier implements one interface (`BookingSupplier` in `packages/core/src/booking/supplier.ts`): get and re-price an offer, create an order, read an order, quote a cancellation and confirm it. The checkout, payments, invoices and accounting work the same for every supplier.
+- **Duffel:** built in.
+- **Amadeus:** Amadeus closed its Self-Service APIs in July 2026; booking needs an Amadeus Enterprise agreement, which comes with its own API access and documentation.
+- **Sabre:** needs a Sabre agency agreement and a Pseudo City Code (PCC).
+
+Neither Amadeus nor Sabre publishes its booking API terms openly, so their adapters are written once the contract and documentation arrive. The admin page **Booking suppliers** lists what each one needs.
 
 ## GraceLink fares: flights issued by your team, booked over WhatsApp
 
@@ -413,3 +501,7 @@ Mapping: `min` and `max` pick the lowest or highest of several values; `{{path}}
 - Secrets: AES-256-GCM at rest, bound to connector and secret name, write-only in the UI, masked in every log and test response.
 - Universal connector: HTTPS only, standard ports, no credentials or IP literals in URLs, private/loopback/link-local/internal ranges blocked (also after DNS resolution and on every redirect), response size cap, timeouts, template and mapping validation, XML DOCTYPE/entity rejection, deep-link host allow-list.
 - Public API: input validation (zod), per-IP rate limiting, request body limits, security headers and CSP.
+- Payments: card details go straight to Stripe's own page and never reach GraceLink. The card is held first and charged only after the ticket is issued. Stripe webhooks are checked by signature (5-minute window) and each event is handled once. Every Stripe call that creates a payment page, charges, releases or refunds carries an idempotency key, so a retry cannot charge or refund twice.
+- Bookings: prices are always re-checked with the supplier on the server; the browser never sets a price. Each status change is a compare-and-set, so two processes cannot both act on one booking. An unclear supplier outcome stops for a person rather than ordering twice. A cancellation quote is checked to belong to the booking's own airline order before it is confirmed.
+- Customer data: passenger details encrypted (AES-256-GCM, bound to the booking), passport numbers masked for staff and erased after the retention period. Customers see a booking only with its reference and their email or the token kept in their browser, and failed lookups are rate-limited and look the same whether the reference exists or not.
+- Accounting: amounts in whole pence (no rounding drift), each automatic journal entry posted once only, manual entries must balance, invoice numbers without gaps. CSV exports guard against spreadsheet formulas.

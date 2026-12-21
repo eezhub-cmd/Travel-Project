@@ -3,7 +3,7 @@ import { Hono, type Context, type Next } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
 import {
-  blankDefinition, maskText, CATEGORIES, NORMALIZED_FIELDS, TRANSFORMS, REQUEST_VARS, GenericConnector, sampleQuery,
+  blankDefinition, isBookingSupplier, maskText, CATEGORIES, NORMALIZED_FIELDS, TRANSFORMS, REQUEST_VARS, GenericConnector, sampleQuery,
   OwnBookingSchema, OwnFaresSchema, OWN_PROVIDER_ID, OWN_PROVIDER_NAME, VisaSetupSchema, VisaCheckSchema, tamreerUrls,
   type ParsedResponse, type SearchQuery,
 } from '@gracelink/core';
@@ -390,7 +390,9 @@ adminRoutes.post('/connectors/test', role('manager'), async (c) => {
       const n = adapter.normalize(raw, q);
       const previews = adapter instanceof GenericConnector ? (raw.payloads as ParsedResponse[]).map((pp) => ({ format: pp.format, data: pp.preview })) : raw.payloads.map((pp) => ({ format: 'json', data: pp }));
       result = { ok: true, offers: n.offers.slice(0, 50), offerCount: n.offers.length, warnings: n.warnings, providerError: n.providerError, previews: JSON.parse(maskText(JSON.stringify(previews).slice(0, 600_000), secrets) || '[]') };
-      if (n.offers[0]) {
+      // booking suppliers (Duffel) sell on GraceLink checkout, so there is no partner link to build
+      if (isBookingSupplier(adapter)) result.bookedOnCheckout = true;
+      else if (n.offers[0]) {
         try { result.sampleDeepLink = maskText(await adapter.buildDeepLink(n.offers[0], { subId: 'gl_test_subid', clickId: 'c_test', query: q }, ctx), secrets); }
         catch (e) { result.deepLinkError = (e as Error).message; }
       }

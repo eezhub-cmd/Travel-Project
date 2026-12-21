@@ -1,4 +1,4 @@
-# GraceLink metasearch: delivery report
+# GraceLink OTA and metasearch: delivery report
 
 ## 1. Stack and why
 
@@ -7,10 +7,13 @@
 | Public site | **Astro** (static output) on **Cloudflare Pages** | Pages are pre-rendered HTML, so route and destination pages are crawlable and fast (good LCP/CLS). Only small scripts ship for search, results and the currency switch. |
 | Admin panel | **Preact** SPA at `/admin` (same Pages project) | Rich, interactive wizard at about 10 KB of framework; it never touches the public pages' performance. |
 | Backend | **Hono** on a **Cloudflare Worker** | Runs next to Pages on the same network; a service binding exposes it at `/api` on the site's own origin, so admin cookies can be `SameSite=Strict` with no CORS. Parallel `fetch` to partners with per-call timeouts fits the Workers model well. |
-| Database | **Cloudflare D1** (SQLite) | Managed, no servers. It holds connectors and versions, encrypted secrets, clicks, conversions, logs, CMS and settings. The schema is plain SQL (`apps/api/migrations`), so it can move to Postgres later if volume demands. |
+| Database | **Cloudflare D1** (SQLite) | Managed, no servers. It holds connectors and versions, encrypted secrets, clicks, conversions, logs, CMS and settings, and for direct selling: bookings, payments, invoices, the ledger and counters. The schema is plain SQL (`apps/api/migrations`), so it can move to Postgres later if volume demands. |
+| Booking supplier | **Duffel** (built in) | Self-serve, with a test mode from day one, so search → pay → ticket → invoice works end to end before any contract. Amadeus and Sabre plug into the same supplier interface once contracts exist. |
+| Payments | **Stripe Checkout** (UK company) | Card details stay on Stripe's page. Cards are authorised first and charged only once the ticket is issued, so a failed booking costs the customer nothing. |
+| Email | **Cloudflare Email Service** | Booking confirmations straight from the Worker through a binding: no extra account or API key. |
 | Cache | Workers **Cache API** | Caches merged searches and per-connector results (keyed by connector version, so edits take effect at once). |
 | Rate limiting | Workers **Rate Limiting binding** + D1 counters | Edge limiter for public endpoints; D1 fixed-window counters for the admin-set limit, outbound per-connector limits and login attempts. |
-| Scheduling | Cron trigger every 15 min | Connector health and log/data retention. |
+| Scheduling | Cron trigger every 15 min | Connector health, booking clean-up (missed webhooks, unpaid checkouts, unfinished orders), passport-data erasure and log retention. |
 | Local dev | Same Hono app on Node 22 with `node:sqlite` | Fast loop and tests without Cloudflare; `wrangler dev` also works. |
 
 Everything runs on one Cloudflare account; there is no separate server to operate.
@@ -26,15 +29,41 @@ Every connector, built-in or admin-created, returns offers in this shape (`packa
 | Flights | `airline`, `airline_name`, `flight_number`, `origin`, `destination`, `depart_at`, `arrive_at`, `duration` (min), `stops`, `return_depart_at`, `return_arrive_at`, `return_duration`, `return_stops`, `cabin` |
 | Hotels | `hotel_name`, `stars` (0–5), `address`, `city`, `lat`, `lng`, `check_in`, `check_out`, `price_per_night` |
 | Own bookings | `own_booking` (`own_fare` for fares the GraceLink team enters, `rule` for partner flights the team can also ticket, plus an optional note), `baggage` |
+| Direct selling | `direct` (what the customer sees for a fare GraceLink sells itself: selling price, fare conditions, baggage, whether passports are needed). The supplier's own price and offer ID are kept server-side only and are never sent to the browser. |
 | Cars, tours, insurance, eSIM, transfers, other | `location`, `duration_text`, plus `address`/`city`/`lat`/`lng`/`duration` where relevant |
 
 A search request is normalized too (`SearchQuery`: category, trip type, origin, destination, dates, legs for multi-city, travellers, rooms, cabin, location, currency, locale, country). A response carries the offers, the per-partner status (ok, error, timeout, skipped, rate-limited, cached, with timings) and, for multi-city, offers grouped by leg.
 
-Shared adapter interface (`packages/core/src/adapter.ts`), used by the generic connector, Travelpayouts and GraceLink's own fares alike: `search(query)`, `normalize(raw)`, `buildDeepLink(offer, click)`, `healthCheck()`, plus `allowedRedirectHosts()`.
+Shared adapter interface (`packages/core/src/adapter.ts`), used by the generic connector, Travelpayouts, Duffel and GraceLink's own fares alike: `search(query)`, `normalize(raw)`, `buildDeepLink(offer, click)`, `healthCheck()`, plus `allowedRedirectHosts()`. Booking suppliers add a second interface (`packages/core/src/booking/supplier.ts`): `getOffer`, `createOrder`, `getOrder`, `quoteCancel`, `confirmCancel`.
+
+Booking records (`apps/api/migrations/0005_direct_sell.sql`): bookings (status, prices in pence, encrypted passengers, supplier order), payments (Stripe checkout and payment), invoices and credit notes (gap-free numbers), journal entries and lines (double-entry, one entry per business event), accounts (chart of accounts), booking events (history), and Stripe webhook events (handled once).
 
 Duplicates are merged on airline + flight number + departure minute + route (+ return) for flights, and on name + location + dates for hotels; the cheapest wins and the others are kept as alternatives. Sorting: cheapest, fastest, and best (a weighted mix of price, duration and stops for flights, or price and rating for hotels).
 
-## 3. Travelpayouts: what works now vs. what needs approval
+## 3. Direct selling: what was built and what was assumed
+
+**Built:** GraceLink sells flights itself. Customers book on gracelinktravel.com, pay by card through Stripe, and GraceLink tickets through Duffel. Then the invoice is issued, the sale is posted to the books and a confirmation email goes out. The admin panel gained a sales overview, bookings with staff actions (retry, resolve, airline cancellation, refund, resend email, notes), invoices and credit notes, accounting (profit and loss, VAT, trial balance, journal, chart of accounts, CSV exports), selling setup (online booking switch, pricing rules with a live preview, company and VAT details, invoice settings), payments and booking suppliers. The admin also got a new look: grouped menu with icons, and a slide-in menu on phones.
+
+**Tested:** the whole flow, from search to Stripe payment to ticket, invoice and refund with a credit note, runs against fake Duffel and Stripe services built from their published API shapes (`DEV_BOOKING_MOCK`), in 138 automated tests and in the browser. **No real Duffel or Stripe account was used**, because none was available here. Do this first with a Duffel test token and Stripe test keys.
+
+**Assumptions** (questions not answered; each can be changed):
+
+| Topic | Assumption | How to change |
+|---|---|---|
+| Company | Grace Link Travel & Tourism Company Ltd., UK, base currency GBP, as you said the platform operates from the UK | Admin → Selling & pricing → Company |
+| Payments | Stripe, through the UK company | Another gateway needs code: payments sit behind one module (`apps/api/src/stripe.ts`) |
+| VAT | Off by default; "margin includes VAT" available for the UK Tour Operators' Margin Scheme. Your accountant decides which applies | Admin → Selling & pricing → Company / VAT |
+| Suppliers | Duffel first (test mode works immediately) | Admin → Booking suppliers |
+| Amadeus | Amadeus closed its Self-Service APIs in July 2026 (reported by PhocusWire and Ignav); booking now needs an Amadeus Enterprise agreement | Adapter written once the agreement and documentation arrive |
+| Sabre | Needs a Sabre agency agreement and Pseudo City Code | Same |
+
+No Amadeus or Sabre endpoints were invented. Their entries on the Booking suppliers page list what each needs.
+
+**Cloudflare clean-up done:** deleted the test site (Pages project `gracelink-web`), the test backend (Worker `gracelink-api-staging`), its database (D1 `gracelink-staging`) and the `ota.gracelinktravel.com` link to it. Kept: the `gracelink-website` Worker that serves gracelinkgroup.com, and all DNS. The repository's test-server settings were removed too.
+
+**Not done yet, needs your go-ahead:** creating the production Worker, database and site on Cloudflare and pointing gracelinktravel.com at them. gracelinktravel.com currently shows a site hosted at Hostinger, which this would replace. The README section "Deployment" has the exact steps.
+
+## 4. Travelpayouts: what works now vs. what needs approval
 
 Sources: Travelpayouts help centre and API docs (support.travelpayouts.com articles 210995808, 203956083, 30565016140434, 25289759198226, 29534131568530, 203955653, 360019864079; travelpayouts.github.io/slate). The help centre blocks automated fetching, so these were read through search results and cached copies; please re-check them in your dashboard.
 
@@ -53,13 +82,20 @@ Commission rates and payout terms were not looked up and are not stored anywhere
 
 What was tested: autocomplete against the live service; the cached-price adapter, deep links and signature against recorded response shapes in unit tests. **A real Data API search was not run, because no Travelpayouts token was available.** Do this first: Admin → Aviasales → save the token → **Test request**.
 
-## 4. Placeholders and configuration points
+## 5. Placeholders and configuration points
 
 | Item | Where | Action |
 |---|---|---|
 | D1 `database_id` | `apps/api/wrangler.jsonc` | Paste the ID from `wrangler d1 create` |
-| Site domain `gracelinktravel.com` (assumed) | `PUBLIC_SITE_URL`, `SITE_URL` | Set your real domain |
-| Exchange rates GBP, EUR, AED (SAR/USD 3.75 is the real peg) | Admin → Settings | Update or connect a rates feed |
+| Site domain `gracelinktravel.com` | `PUBLIC_SITE_URL`, `SITE_URL` | Already set; add the domain to the Pages project when you switch from Hostinger |
+| Duffel access token | Admin → Booking suppliers → Duffel | Test token first (`duffel_test_…`), live token and Duffel balance for real tickets |
+| Stripe secret key and webhook secret | Admin → Payments (super admin) | Add the webhook endpoint and its 4 events in Stripe |
+| Company address, company number, VAT number | Admin → Selling & pricing → Company | Printed on invoices; empty until you fill them in |
+| VAT treatment and rate | Admin → Selling & pricing → Company | Confirm with your accountant |
+| Markup and fees | Admin → Selling & pricing → Pricing | Default markup is 0 until you set it |
+| Terms and conditions page | `/terms/` (site) and Admin → Selling & pricing → Invoices | The page is a starting draft; have it reviewed by a solicitor |
+| Booking email sender | `EMAIL_FROM`, Cloudflare Email Service | Onboard gracelinktravel.com (`wrangler email sending enable`) |
+| Exchange rates GBP, EUR, AED (SAR/USD 3.75 is the real peg) | Admin → Settings | Update or connect a rates feed. Customers are always charged in the fare's own currency; these rates only convert displayed prices |
 | Travelpayouts marker, token, `trs` | Admin → Aviasales | Enter from your Travelpayouts account |
 | Travelpayouts real-time search URLs and signature | Admin → Aviasales (off) | Confirm with the docs you get on approval |
 | Partner Links API response field (`links[0].partner_url` assumed) | `packages/core/src/adapters/travelpayouts.ts` | Confirm with one real call, or keep "direct link" mode |
@@ -80,7 +116,7 @@ What was tested: autocomplete against the live service; the cached-price adapter
 | Destination images and copy | Admin → Content | Short default texts; add your own images |
 | Commission reporting | Dashboard | Summed as reported by partners; mixed currencies are not converted |
 
-## 5. Known limitations and notes
+## 6. Known limitations and notes
 
 - `npm audit`: zod 3 has a high-severity advisory (memory exhaustion when validating oversized constrained collections). It is mitigated by request body limits (64 KB public, 1 MB admin). The fix (zod 4) changes default-value behaviour, so upgrade with tests. Astro/Vite advisories are moderate and build-time only.
 - Cached Travelpayouts prices have no arrival times (time zones differ), so arrival is not shown for them.
@@ -95,8 +131,28 @@ What was tested: autocomplete against the live service; the cached-price adapter
   - **Bot protection:** public checks use rate limits and a honeypot field; adding Cloudflare Turnstile would harden them further.
   - **Muqeem main API:** sold by Elm/Rabet for the sponsor's own passport operations; not used here.
 - The public site is pre-rendered: CMS changes go live after **Rebuild site** (Pages deploy hook, Git integration). Prices refresh in the browser.
+- **Direct selling:**
+  - **UK rules:** selling flights to UK customers can fall under ATOL (Civil Aviation Authority) rules, especially when flights are sold together with hotels. This build does not issue ATOL certificates; check with the CAA or your adviser before selling live.
+  - **Children's ages:** children are priced by Duffel at one fixed age (7 by default, set on the Duffel page) and infants at 1. Checkout accepts adults from 12, while Duffel treats adults as 18+. Ages 12–17 are booked as adults, which airlines normally accept, but check fares that differ by age.
+  - **Language:** fare rules and baggage text come from the airline in English only.
+  - **Airline cancellation and refunds are separate steps:** cancelling with the airline shows Duffel's refund quote; refunding the customer is a second step where staff choose the amount, and it issues a credit note.
+  - **Currencies:** customers are charged in the fare's own currency, and only currencies with 2 decimals can be charged.
+  - **Emails:** sent only on Cloudflare (Email Service). On a self-hosted server the booking history records that the email was not sent.
+  - **Hotels, cars and tours:** these are not sold directly yet; they still use partners or WhatsApp requests.
+- The site's Content Security Policy still allows inline scripts (`'unsafe-inline'`), because the theme script runs before the page is drawn. Every value inserted into pages is escaped; moving to hashed scripts would harden it further.
 
-## 6. Recommended next referral partners
+## 7. Security review of the direct-selling work
+
+A security review of everything added for direct selling (checkout, Stripe payments and webhook, Duffel booking, bookings, invoices, accounting, admin sales pages) found two issues, both fixed and covered by tests:
+
+| Finding | Severity | Fix |
+|---|---|---|
+| The "Terms and conditions" link at checkout was saved by managers and could be set to a `javascript:` address, which would run in a customer's browser on the checkout page | Medium | The link must be a page on the site or an `https://` address, checked on save and again in the browser |
+| A cancellation quote ID was confirmed without checking that it belonged to the booking's own airline order | Low | The quote is read from Duffel first and refused if it is for another order |
+
+Checked and found sound: every new admin route requires a signed-in session, the CSRF token, an Origin check and the right role; Stripe webhook signatures (with a 5-minute window) and once-only handling; idempotency keys on Stripe calls that create a payment page, charge, release or refund; server-side prices (the browser never sets one); compare-and-set status changes; encryption of passenger data; invoice HTML escaping; CSV formula protection; and the fixed Duffel API host, so a stored token can never be sent elsewhere.
+
+## 8. Recommended next referral partners
 
 These are suggestions to evaluate. Access rules, commission rates and API availability were **not** verified; check each program's current terms before integrating.
 
@@ -106,4 +162,6 @@ These are suggestions to evaluate. Access rules, commission rates and API availa
 4. **Tours and transfers**: GetYourGuide and Klook affiliate programs; Kiwitaxi or similar airport-transfer partners.
 5. **eSIM**: Airalo's affiliate program; it suits the eSIM category already in the schema.
 
-Each of these can be added through **Admin → API connectors → + New connector**, without code, as long as the partner offers an HTTPS JSON or XML API; deep-link-only partners can be used through CMS deals and widgets.
+For direct selling, the next suppliers to talk to are an Amadeus Enterprise or Sabre agreement (through a consolidator if GraceLink is not IATA-accredited), and a hotel supplier with a booking API so hotels can be sold directly too.
+
+Each referral partner above can be added through **Admin → API connectors → + New connector**, without code, as long as the partner offers an HTTPS JSON or XML API; deep-link-only partners can be used through CMS deals and widgets.
