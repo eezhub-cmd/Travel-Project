@@ -66,7 +66,7 @@
   --field-focus: rgba(255,255,255,.12); --field-label: #9aa4bd; --placeholder: #9aa4bd; --card-note: #9aa4bd;
 }
 /* the change of theme fades rather than flips (not on the first paint: the class is added after it) */
-.theme-fade body, .theme-fade .search-card, .theme-fade .field, .theme-fade .chip, .theme-fade .tabs button, .theme-fade .why div {
+.theme-fade body, .theme-fade .search-card, .theme-fade .field, .theme-fade .chip, .theme-fade .tabs button, .theme-fade .tab-link {
   transition: background-color .8s ease, color .8s ease, border-color .8s ease; }
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -120,12 +120,16 @@ button, input, select { font: inherit; color: inherit; }
   /* over the home page's sky the glass is clearer */
   .journey.is-live ~ .journey-landing .search-card { --glass: var(--glass-clear); --pane: var(--pane-clear); } }
 /* every control is blurred glass too: frosted (day) or smoky (night) when off, navy (day) or gold (night) when on */
-.tabs { display: flex; gap: .25rem; overflow-x: auto; scrollbar-width: none; margin: -.15rem 0 .5rem; }
-.tabs button, .chip, .swap { border: 1px solid var(--pane-edge); background: var(--pane, var(--pane-solid)); color: var(--ink);
+/* category tabs and the Visa services link share one row, which scrolls sideways on narrow screens */
+.tab-row { display: flex; gap: .25rem; overflow-x: auto; scrollbar-width: none; margin: -.15rem 0 .5rem; }
+.tab-row::-webkit-scrollbar { display: none; }
+.tabs { display: flex; gap: .25rem; flex: none; }
+.tabs button, .tab-link, .chip, .swap { border: 1px solid var(--pane-edge); background: var(--pane, var(--pane-solid)); color: var(--ink);
   -webkit-backdrop-filter: blur(12px) saturate(1.3); backdrop-filter: blur(12px) saturate(1.3);
   box-shadow: var(--pane-shadow); }
-.tabs button { flex: none; padding: .35rem .8rem; border-radius: 999px; font-weight: 600; font-size: .9rem; cursor: pointer; display: inline-flex; gap: .4rem; align-items: center; }
-.tabs button:hover, .chip:hover, .swap:hover { background: var(--pane-hover); }
+.tab-link { text-decoration: none; }
+.tabs button, .tab-link { flex: none; padding: .35rem .8rem; border-radius: 999px; font-weight: 600; font-size: .9rem; cursor: pointer; display: inline-flex; gap: .4rem; align-items: center; }
+.tabs button:hover, .tab-link:hover, .chip:hover, .swap:hover { background: var(--pane-hover); }
 .tabs button[aria-selected="true"], .chip[aria-pressed="true"], .chip.on { background: var(--chip-on-bg); border-color: var(--chip-on-edge); color: var(--chip-on-ink);
   box-shadow: var(--chip-on-shadow); }
 .trip-types { display: flex; gap: .35rem; flex-wrap: wrap; margin-bottom: .5rem; }
@@ -165,6 +169,8 @@ button, input, select { font: inherit; color: inherit; }
   .swap { inset-inline-end: auto; inset-inline-start: calc(50% - 18px); }
   .fields.flights { grid-template-columns: 2fr 1fr 1fr 1.1fr auto; align-items: stretch; }
   .fields.hotels, .fields.generic { grid-template-columns: 2fr 1fr 1fr 1.1fr auto; }
+  /* cars ask for no guests: the search button takes the freed column */
+  .fields.hotels:has(> [data-guests][hidden]):has(> [data-tour-pax][hidden]) { grid-template-columns: 2fr 1fr 1fr auto; }
   .search-btn { width: auto; min-width: 130px; }
   .legs .leg { grid-template-columns: 2fr 1fr auto; align-items: center; }
 }
@@ -199,10 +205,6 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .route-list a { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .9rem 1rem; background: var(--card); border: 1px solid var(--line); border-radius: 12px; text-decoration: none; font-weight: 600; }
 .route-list a:hover { border-color: var(--accent); }
 .route-list .p { color: var(--muted); font-weight: 500; font-size: .9rem; }
-.why { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
-.why div { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.25rem; }
-.why h3 { font-family: var(--font-display); font-weight: 500; margin: 0 0 .35rem; font-size: 1.25rem; }
-.why p { margin: 0; color: var(--muted); }
 .page-hero { background: linear-gradient(180deg, var(--night), var(--indigo)); color: #fff; padding-block: 100px 70px; }
 .page-hero h1 { font-family: var(--font-display); font-weight: 500; font-size: clamp(2rem, 5vw, 3.2rem); margin: 0 0 .5rem; }
 .prose { max-width: 70ch; }

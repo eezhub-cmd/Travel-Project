@@ -27,14 +27,6 @@ const widgets = (content.widgets || []).filter((w: any) => w.active !== false &&
     </a>
   </section>
 
-  <section class="block container">
-    <div class="why">
-      <div><h3>{t('home.why1t')}</h3><p>{t('home.why1')}</p></div>
-      <div><h3>{t('home.why2t')}</h3><p>{t('home.why2')}</p></div>
-      <div><h3>{t('home.why3t')}</h3><p>{t('home.why3')}</p></div>
-    </div>
-  </section>
-
   {widgets.map((w: any) => (
     <section class="block container">
       {w.title && <div class="section-head"><h2>{w.title}</h2></div>}

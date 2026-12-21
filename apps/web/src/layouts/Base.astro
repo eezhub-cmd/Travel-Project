@@ -112,7 +112,11 @@ const org = {
         if (th === was) return;
         root.dataset.theme = th;
         var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', th === 'dark' ? '#080d1f' : '#0e1735');
-        if (was) dispatchEvent(new Event('gl:theme'));
+        if (!was) return;
+        // fade the colours only while the theme turns, so ordinary clicks (tabs, chips) stay instant
+        root.classList.add('theme-fade');
+        clearTimeout(apply.t); apply.t = setTimeout(function () { root.classList.remove('theme-fade'); }, 1000);
+        dispatchEvent(new Event('gl:theme'));
       }
       window.GLTheme = { apply: apply, sunHeight: sunHeight };
       apply();
@@ -185,7 +189,6 @@ const org = {
   <script is:inline define:vars={{ apiBase }}>
     (function () {
       var T = window.GLTheme; if (!T) return;
-      requestAnimationFrame(function () { requestAnimationFrame(function () { document.documentElement.classList.add('theme-fade'); }); });
       var g = null; try { g = JSON.parse(localStorage.getItem('gl-geo') || 'null'); } catch (e) {}
       if (!g || !(Date.now() - g.at < 7 * 864e5)) {
         fetch(apiBase + '/geo', { credentials: 'omit' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {

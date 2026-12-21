@@ -221,8 +221,9 @@ function askTeam(): string {
   const p = new URLSearchParams(location.search);
   const cat = p.get('category') || 'flights';
   const [adults, rooms] = (p.get('guests') || '2:1').split(':');
-  const what = cat === 'hotels'
-    ? t('wa.hotel', { place: p.get('location') || p.get('dest') || '', in: p.get('checkin') || '', out: p.get('checkout') || '', adults: adults || '2', rooms: rooms || '1' })
+  const vars = { place: p.get('location') || p.get('dest') || '', in: p.get('checkin') || '', out: p.get('checkout') || '', adults: adults || '2', rooms: rooms || '1' };
+  const what = cat === 'hotels' || cat === 'cars' || cat === 'tours'
+    ? t(cat === 'hotels' ? 'wa.hotel' : cat === 'cars' ? 'wa.car' : 'wa.tour', vars)
     : [t(`tab.${cat}`), summary(p), p.get('depart') || p.get('checkin') || ''].filter(Boolean).join(', ');
   const base = document.querySelector<HTMLAnchorElement>('a.wa')?.href;
   const link = base ? `<a class="btn btn-wa" href="${esc(base + '?text=' + encodeURIComponent(t('wa.request', { what })))}" target="_blank" rel="noopener">${WA_ICON}<span>${esc(t('results.askTeam'))}</span></a>` : '';

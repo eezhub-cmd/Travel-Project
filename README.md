@@ -330,7 +330,12 @@ What to know:
 
 ## Hotel APIs
 
-The search box always has a **Hotels** button next to Flights (other categories, such as cars or tours, appear once one of their connectors is switched on). Hotel partners are connected in **Admin → Hotel APIs**:
+The search box always has these buttons: **Flights**, **Hotels**, **Rent a car**, **Tour packages** and **Visa services** (a link to the visa services page). Insurance, eSIM, transfers and "More" appear once one of their connectors is switched on. The list of always-on categories is `ALWAYS` in `apps/web/src/components/SearchForm.astro`.
+
+- **Rent a car** asks for the pick-up city and the pick-up and drop-off dates; **Tour packages** asks for the destination, start and end dates and the number of travellers. Connect car and tour partners in **API connectors** (category `cars` or `tours`), the same way as any connector.
+- **No partner switched on yet** for a category: the results page offers **Send my request on WhatsApp** instead (see below), so all these buttons are useful from day one.
+
+Hotel partners are connected in **Admin → Hotel APIs**:
 
 - **LiteAPI (ready-made):** **Add LiteAPI** adds the LiteAPI connector, switched off, and opens its keys step. Then follow [LiteAPI hotels](#liteapi-hotels) from step 3.
 - **Sample hotel API (learn by example):** adds `examples/connectors/example-hotels-rest.json`, a fully filled-in hotel connector whose addresses are not a real partner. Replace them with your partner's values.
@@ -339,7 +344,7 @@ The search box always has a **Hotels** button next to Flights (other categories,
 
 The page lists your hotel APIs with health, calls, errors and an on/off switch, and says whether hotel search is live on the site. Every switched-on hotel API is searched at the same time and the results merged, like flights.
 
-**Before any hotel API is on:** travellers can still search hotels. The results page then says online prices are coming soon and offers **Send my request on WhatsApp**, which opens WhatsApp to your contact number with the city, dates, adults and rooms filled in. The same happens for any category searched while it has no partner switched on.
+**Before any hotel API is on:** travellers can still search hotels. The results page then says online prices are coming soon and offers **Send my request on WhatsApp**, which opens WhatsApp to your contact number with the city, dates, adults and rooms filled in. The same happens for car rentals and tour packages (with the pick-up and drop-off dates, or the dates and travellers), and for any category searched while it has no partner switched on.
 
 ## LiteAPI hotels
 
