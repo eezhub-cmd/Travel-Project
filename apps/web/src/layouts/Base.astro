@@ -29,7 +29,6 @@ const dir = locale === 'ar' ? 'rtl' : 'ltr';
 const other: Locale = locale === 'ar' ? 'en' : 'ar';
 const clientDict = { ...DICTS[locale], ...overrides };
 const apiBase = import.meta.env.PUBLIC_API_BASE || '/api';
-const year = new Date().getFullYear();
 const org = {
   '@context': 'https://schema.org', '@type': 'TravelAgency', name: contacts.brand, url: SITE,
   logo: `${SITE}/brand/gracelink-logo.png`, image: `${SITE}/brand/gracelink-logo.png`,
@@ -189,7 +188,8 @@ const org = {
           </div>
         ))}
       </div>
-      <p class="disclosure">{t('footer.disclosure')} © {year} {contacts.brand}. {t('footer.rights')} <a href="https://www.solarsystemscope.com/textures/" rel="noopener">{t('footer.imagery')}</a> <a href="https://api.met.no/doc/License" rel="noopener">{t('footer.weather')}</a></p>
+      <!-- The picture and weather licences (CC BY 4.0) need their credit: it is on the terms page, so keep this link. -->
+      <p class="legal"><span>© 2009 {contacts.brand}. {t('footer.rights')}</span> <a href={`${localePath(locale, '/terms/')}#credits`}>{t('footer.terms')}</a> <span>{t('footer.powered')}</span></p>
     </div>
   </footer>
   {contacts.whatsapp && (

@@ -297,12 +297,12 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .site-footer a:hover { text-decoration: underline; }
 .site-footer ul { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .15rem 1.1rem; }
 .phone { direction: ltr; unicode-bidi: isolate; white-space: nowrap; }
-.site-footer .disclosure { border-top: 1px solid var(--foot-line); margin: .9rem 0 0; padding-top: .7rem; font-size: .76rem; }
-@media (max-width: 979px) { .site-footer .disclosure { padding-inline-end: 60px; } } /* clear of the WhatsApp button */
+.site-footer .legal { border-top: 1px solid var(--foot-line); margin: .9rem 0 0; padding-top: .7rem; font-size: .76rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 1.5rem; }
+@media (max-width: 979px) { .site-footer .legal { padding-inline-end: 60px; } } /* clear of the WhatsApp button */
 @media (min-width: 980px) {
   .site-footer .cols { grid-template-columns: auto 1fr 1.35fr; align-items: center; gap: 2.5rem; }
   .site-footer .foot-brand { grid-column: auto; }
-  .site-footer .disclosure { padding-inline-end: 40px; } }
+  .site-footer .legal { padding-inline-end: 40px; } }
 /* home page: the footer is the shore. Its sand is the end of the sea picture (scripts/coast.ts); the plain colour is the fallback. */
 .site-footer.shore { margin-top: 0; border-top: 0; background: #c6ab8b; color: #2b2118; --foot-ink: #1a130c; --foot-line: rgba(43,33,24,.28); padding-top: .6rem; }
 .footer-logo.on-light { display: none; }

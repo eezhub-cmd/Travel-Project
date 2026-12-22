@@ -1,6 +1,6 @@
 /**
  * Current weather for the site's sky and colours (GET /api/weather). From MET Norway's Locationforecast
- * (free, commercial use allowed, CC BY 4.0: the credit is in the site footer). Its terms ask for an
+ * (free, commercial use allowed, CC BY 4.0: the credit is on the site's terms page). Its terms ask for an
  * identifying User-Agent and for answers to be cached until they expire. The visitor's browser never contacts MET Norway:
  * it only sees this server and a location rounded to half a degree (about 50 km).
  */

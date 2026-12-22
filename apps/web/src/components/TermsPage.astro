@@ -37,6 +37,14 @@ const sections = locale === 'ar' ? ar : en;
     <h1>{t('terms.title')}</h1>
     {sections.map(([h, p]) => (<section><h2>{h}</h2><p>{p}</p></section>))}
     <section>
+      <h2>{locale === 'ar' ? 'كيف نعمل' : 'How GraceLink works'}</h2>
+      <p>{t('footer.disclosure')}</p>
+    </section>
+    <section id="credits">
+      <h2>{locale === 'ar' ? 'مصادر الصور والطقس' : 'Picture and weather credits'}</h2>
+      <p><a href="https://www.solarsystemscope.com/textures/" rel="noopener">{t('footer.imagery')}</a><br /><a href="https://api.met.no/doc/License" rel="noopener">{t('footer.weather')}</a></p>
+    </section>
+    <section>
       <h2>{locale === 'ar' ? 'تواصل معنا' : 'Contact us'}</h2>
       <p>Grace Link Travel &amp; Tourism Company Ltd. · {phones.map((p, i) => (<>{i > 0 && ' · '}<a href={`tel:${p.replace(/\s+/g, '')}`} dir="ltr">{p}</a></>))}</p>
     </section>
