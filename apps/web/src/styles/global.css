@@ -65,6 +65,18 @@
   --chip-on-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 6px 14px -6px rgba(0,0,0,.7);
   --field-focus: rgba(255,255,255,.12); --field-label: #9aa4bd; --placeholder: #9aa4bd; --card-note: #9aa4bd;
 }
+/* Tints for the time of day and the weather (data-phase and data-weather, set in Base.astro): only the
+   page's ground colours change, so text keeps its contrast. */
+[data-theme="light"]:is([data-weather="overcast"], [data-weather="rain"], [data-weather="storm"], [data-weather="fog"], [data-weather="snow"]) { --paper: #eef0f3; --hover-bg: #eef0f3; --line: #d9dde4; }
+[data-theme="light"][data-phase="dawn"] { --paper: #faf0ec; --hover-bg: #faf0ec; --line: #ecdcd6; }
+[data-theme="light"][data-phase="dusk"] { --paper: #fbf0e0; --hover-bg: #fbf0e0; --line: #ecdcc4; }
+[data-theme="dark"][data-phase="dawn"] { --paper: #10102a; --card: #191a3c; --line: #2e2f5a; }
+[data-theme="dark"][data-phase="dusk"] { --paper: #160f28; --card: #211838; --line: #392c58; }
+/* the glowing sky shows through the dark glass, so its small text is lighter than at night */
+[data-theme="dark"]:is([data-phase="dawn"], [data-phase="dusk"]) .journey-landing { --field-label: #dfe3f0; --placeholder: #dfe3f0; --card-note: #dfe3f0; }
+/* bright grey skies: a little more shade behind the see-through header, so its white text stays readable */
+[data-theme="light"]:is([data-weather="overcast"], [data-weather="snow"], [data-weather="fog"], [data-weather="rain"], [data-weather="storm"]) .journey-stage::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(7,11,26,.4), transparent 45%); }
 /* the change of theme fades rather than flips (not on the first paint: the class is added after it) */
 .theme-fade body, .theme-fade .search-card, .theme-fade .field, .theme-fade .chip, .theme-fade .tabs button, .theme-fade .tab-link {
   transition: background-color .8s ease, color .8s ease, border-color .8s ease; }

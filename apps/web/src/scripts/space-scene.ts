@@ -2,7 +2,7 @@
  * The home page's space scene: a close-up of the Earth as the visitor scrolls (driven by
  * scripts/journey.ts). The Sun rises over its edge, swings round to light Arabia, and the camera
  * dives down through the atmosphere and the clouds to the ground by the runway, looking up into a
- * sky with clouds: blue by day; by night the Sun sets during the dive into a starry sky. Drawn live with WebGL2 by
+ * sky that matches the visitor's own: the Sun as high as it is there now, and the same weather. Drawn live with WebGL2 by
  * one shader (space-shader.ts), so it stays sharp at every screen size and pixel density.
  *
  * Keeping it fast:
@@ -33,7 +33,7 @@ const MAX_PIXELS = 3840 * 2160;
 const SPIN_RATE = 1.5;
 /** While only the spin moves the picture, draw at most this often (ms): it moves too slowly to need more. */
 const IDLE_FRAME = 33;
-/** How fast the low clouds drift, in Earth radii per second (a gentle breeze; they also slowly change shape). */
+/** How fast the low clouds drift in a 4 m/s breeze, in Earth radii per second (they also slowly change shape). */
 const WIND: [number, number] = [0.8e-5, 0.3e-5];
 
 // ---------- the story, as keyframes over the scroll (0 = top, 1 = end of the last chapter) ----------
@@ -59,13 +59,15 @@ const LAT: Keys = [[0, -14], [0.25, -2], [0.47, 14], [0.74, 24.7]];
 const ROLL: Keys = [[0, -8], [0.74, -18]];
 // The Sun: first just behind the edge of the Earth (sunrise), measured in Earth's apparent radius,
 // then swinging round to light the face of the Earth, measured in degrees from straight behind it.
-// By day it ends about 38° above the horizon, ahead and to the left, out of the picture. By night
-// (the visitor's own time, see setNight) it sets again during the dive: the camera comes down
-// through dusk into the night over Riyadh, with the Sun about 50° below the horizon at the end.
+// It ends ahead and to the left, out of the picture, as high as the Sun is where the visitor is now:
+// the two tracks end 38° above the horizon (day) and 48° below it (night, setting during the dive),
+// and any other height is a blend of them (see sunBlend).
 const SUN_EDGE: Keys = [[0, 0.993], [0.1, 1.1], [0.23, 2.2]];
 const SUN_ANGLE_DAY: Keys = [[0.21, 20], [0.34, 62], [0.45, 100], [0.6, 118], [0.74, 128]];
 const SUN_ANGLE_NIGHT: Keys = [[0.21, 20], [0.34, 62], [0.45, 100], [0.58, 112], [0.7, 88], [0.8, 58], [0.9, 42]];
 const SUN_AROUND: Keys = [[0, 0], [0.15, -10], [0.3, -70], [0.45, -90], [0.74, -60]];
+/** Share of the night track that ends with the Sun this many degrees above the horizon. */
+const sunBlend = (height: number) => (38 - Math.min(60, Math.max(-48, height))) / 86;
 const EXPOSURE: Keys = [[0, 1.15], [0.27, 1], [1, 1]];
 
 /** Smooth curve through keyframes (Hermite, with Catmull-Rom tangents; flat at both ends). */
@@ -172,21 +174,42 @@ type MapName = 'day' | 'night' | 'clouds';
 const SIZES: Record<MapName, number[]> = { day: [2, 4, 8], night: [2, 4], clouds: [2, 4] };
 const FILE: Record<MapName, string> = { day: 'earth-day', night: 'earth-night', clouds: 'earth-clouds' };
 
+/** The sky to end the dive in. */
+export interface Sky {
+  /** the Sun's height above the horizon, degrees */
+  height: number;
+  /** null: not known, a few clouds */
+  weather: { kind: string; clouds: number; intensity: number; wind: number } | null;
+}
+
+/** The weather as numbers the scene can fade between. */
+interface Air { clouds: number; rain: number; snow: number; fog: number; storm: number; wind: number }
+function airOf(w: Sky['weather']): Air {
+  if (!w) return { clouds: 0.5, rain: 0, snow: 0, fog: 0, storm: 0, wind: 1 };
+  const wet = w.kind === 'rain' || w.kind === 'storm';
+  return {
+    // rain and snow fall from a mostly covered sky, whatever the hourly average says
+    clouds: Math.max(w.clouds, wet || w.kind === 'snow' ? 0.85 : 0), rain: wet ? Math.max(w.intensity, 0.35) : 0,
+    snow: w.kind === 'snow' ? Math.max(w.intensity, 0.35) : 0, fog: w.kind === 'fog' ? 1 : 0, storm: w.kind === 'storm' ? 1 : 0,
+    wind: Math.min(3.5, Math.max(0.4, w.wind / 4)),
+  };
+}
+
 export interface SpaceOptions {
   /** Called once, when the first frame is on the canvas. */
   onReady?: () => void;
   /** Load the sharpest maps the device can hold, whatever the screen (used to make the still images). */
   best?: boolean;
-  /** End the dive in the night sky rather than the day sky. */
-  night?: boolean;
+  /** The sky at the end of the dive (default: day, a few clouds). */
+  sky?: Sky;
 }
 
 export interface SpaceScene {
   /** Scroll position through the story, 0..1. The picture eases towards it. */
   setProgress(t: number, immediate?: boolean): void;
   setVisible(visible: boolean): void;
-  /** Day or night sky at the end of the dive; changes over a couple of seconds. */
-  setNight(night: boolean): void;
+  /** The Sun's height and the weather at the end of the dive; changes over a couple of seconds. */
+  setSky(sky: Sky): void;
   /** Resolves when the sharpest maps chosen for this screen are in use. */
   sharp: Promise<void>;
 }
@@ -204,6 +227,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     res: u('uRes'), halfMin: u('uHalfMin'), f: u('uF'), earth: u('uEarth'), earthRot: u('uEarthRot'), cloudShift: u('uCloudShift'), wind: u('uWind'),
     sun: u('uSun'), sunVis: u('uSunVis'), sunScreen: u('uSunScreen'),
     starRot: u('uStarRot'), exposure: u('uExposure'),
+    air: u('uAir'), low: u('uLow'), time: u('uTime'), flash: u('uFlash'), slant: u('uSlant'),
   };
   const units: Record<MapName, number> = { day: 0, night: 1, clouds: 2 };
   gl.uniform1i(u('uDay'), 0); gl.uniform1i(u('uNight'), 1); gl.uniform1i(u('uClouds'), 2);
@@ -239,8 +263,11 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
   // ---------- drawing ----------
   let target = 0, shown = 0, visible = true, ready = false, raf = 0, last = 0, lastDraw = 0;
   let spin = 0;                          // degrees the Earth has turned since the scene started
-  let breeze = 0;                        // seconds the low clouds have drifted
-  let night = opts.night ? 1 : 0, nightTarget = night; // 0 day sky, 1 night sky
+  let breeze = 0;                        // how far the low clouds have drifted: seconds, times the wind
+  let clock = 0;                         // seconds of rain or snow
+  let night = sunBlend(opts.sky?.height ?? 38), nightTarget = night; // 0 the Sun 38° up, 1 deep night
+  let air = airOf(opts.sky?.weather ?? null), airTarget = air;
+  let flash = 0, nextFlash = 4;          // lightning: brightness now, seconds to the next
   const spinning = !opts.best;           // the stills show the opening exactly
   let quality = 1;                       // steps down if frames take too long
   const slow: number[] = [];
@@ -272,6 +299,13 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     gl.uniform3fv(U.sunScreen, fr.sunScreen);
     gl.uniformMatrix3fv(U.starRot, false, fr.starRot);
     gl.uniform1f(U.exposure, fr.exposure);
+    // the weather comes in as the camera nears the clouds; rain, snow and fog only below them
+    const low = smooth(0.86, 0.97, shown);
+    gl.uniform4f(U.air, 0.5 + (air.clouds - 0.5) * smooth(0.55, 0.7, shown), air.rain * low, air.snow * low, air.fog * low);
+    gl.uniform1f(U.low, low);
+    gl.uniform1f(U.time, clock % 3600);
+    gl.uniform1f(U.flash, flash * low);
+    gl.uniform1f(U.slant, 0.05 * air.wind);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
 
@@ -294,11 +328,21 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     spin += rate * dt;
     // the spin stops as the camera comes down; from then on the low clouds drift instead
     const drift = spinning ? smooth(0.55, 0.65, shown) : 0;
-    breeze += drift * dt;
+    breeze += drift * dt * air.wind;
+    clock += drift * dt;
+    // lightning: one soft flash every 7 to 16 seconds, fading out (never a rapid flicker)
+    flash *= Math.exp(-dt / 0.3);
+    if (air.storm > 0.5 && shown > 0.86 && (nextFlash -= dt) <= 0) { flash = 0.6 + 0.4 * Math.random(); nextFlash = 7 + 9 * Math.random(); }
     const idling = rate > 0 || drift > 0;
-    // day turning to night, or back: over a couple of seconds
-    const fading = night !== nightTarget;
-    if (fading) { const gap = nightTarget - night; night = Math.abs(gap) < 0.002 ? nightTarget : night + gap * (1 - Math.exp(-dt / 0.8)); }
+    // the Sun's height or the weather changing: over a couple of seconds
+    const fading = night !== nightTarget || air !== airTarget;
+    if (air !== airTarget) {
+      const k = 1 - Math.exp(-dt / 0.8), next = { ...air };
+      let gap = 0;
+      for (const n of Object.keys(next) as (keyof Air)[]) { const g = airTarget[n] - next[n]; next[n] += g * k; gap = Math.max(gap, Math.abs(g)); }
+      air = gap < 0.004 ? airTarget : next;
+    }
+    if (night !== nightTarget) { const gap = nightTarget - night; night = Math.abs(gap) < 0.002 ? nightTarget : night + gap * (1 - Math.exp(-dt / 0.8)); }
     if (moving) {
       const gap = target - shown;
       shown = Math.abs(gap) < 1e-4 ? target : shown + gap * (1 - Math.exp(-dt / 0.12));
@@ -363,7 +407,12 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
       kick();
     },
     setVisible(v) { visible = v; last = 0; if (v) { if (ready) draw(); kick(); } },
-    setNight(n) { nightTarget = n ? 1 : 0; kick(); },
+    setSky(s) {
+      nightTarget = sunBlend(s.height);
+      const a = airOf(s.weather);
+      if (JSON.stringify(a) !== JSON.stringify(airTarget)) airTarget = a;
+      kick();
+    },
     sharp: sharp.then(() => undefined, () => undefined),
   };
 }

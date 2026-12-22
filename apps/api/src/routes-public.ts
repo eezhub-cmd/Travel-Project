@@ -7,6 +7,7 @@ import { buildAdapter, getAllContent, getContent, getConnector, getSettings, lis
 import { loadOwnBooking, loadStoredOffer, makeContext, rateLimitAllow, runSearch, writeProviderLogs } from './search';
 import { hashIp, shortId, timingSafeEqual } from './security';
 import { hasTamreerCredentials, tamreerCheck } from './tamreer';
+import { currentWeather } from './weather';
 import { FALLBACK_PLACES } from '@gracelink/core/places';
 
 type HEnv = { Variables: { app: AppContext } };
@@ -98,6 +99,18 @@ publicRoutes.get('/geo', (c) => {
   const num = (v: unknown) => { const n = typeof v === 'string' ? parseFloat(v) : typeof v === 'number' ? v : NaN; return Number.isFinite(n) ? Math.round(n * 10) / 10 : null; };
   c.header('cache-control', 'private, no-store');
   return c.json({ lat: num(cf.latitude), lon: num(cf.longitude), timezone: typeof cf.timezone === 'string' ? cf.timezone : null });
+});
+
+/** The weather now near a place, for the site's sky and colours. `weather` is null when it is not known. */
+publicRoutes.get('/weather', async (c) => {
+  const app = c.get('app');
+  if (!(await limitPublic(app, c, 'weather', 20))) return c.json({ error: 'Too many requests, please wait a minute.' }, 429);
+  const num = (max: number) => z.string().regex(/^-?\d{1,3}(\.\d{1,6})?$/).transform(Number).refine((n) => Math.abs(n) <= max);
+  const p = z.object({ lat: num(90), lon: num(180) }).safeParse(c.req.query());
+  if (!p.success) return c.json({ error: 'Invalid location' }, 400);
+  const weather = await currentWeather(app, p.data.lat, p.data.lon);
+  c.header('cache-control', 'private, max-age=300');
+  return c.json({ weather });
 });
 
 publicRoutes.get('/visa', async (c) => {
