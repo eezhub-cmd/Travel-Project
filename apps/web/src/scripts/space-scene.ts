@@ -193,6 +193,26 @@ function frameAt(t: number, aspect: number, spin = 0, night = 0, slide = 0): Fra
   };
 }
 
+// ---------- shooting stars ----------
+/** A shooting star: where it starts (shares of the visible sky), its slope, its length, and how long it lasts, in seconds. */
+interface Meteor { x: number; y: number; down: number; to: number; run: number; lasts: number; age: number }
+/** For testing: ?meteor=0..1 holds one that far along its way. */
+const HOLD_METEOR = typeof location === 'undefined' ? null : /[?&]meteor=(0?\.\d+)/.exec(location.search);
+
+function newMeteor(): Meteor {
+  const to = Math.random() < 0.5 ? -1 : 1, lasts = 0.7 + 0.7 * Math.random();
+  // it crosses the middle of the screen's width rather than leaving it
+  return { x: to > 0 ? 0.08 + 0.45 * Math.random() : 0.47 + 0.45 * Math.random(), y: 0.12 + 0.16 * Math.random(), down: 0.25 + 0.4 * Math.random(), to, run: 0.5 + 0.45 * Math.random(), lasts, age: HOLD_METEOR ? Number(HOLD_METEOR[1]) * lasts : 0 };
+}
+
+/** The streak on screen now: its head, the end of its tail, and its brightness. */
+function meteorAt(m: Meteor, aspect: number, slide: number): { line: V4; glow: number } {
+  const halfW = Math.max(aspect, 1), halfH = Math.max(1 / aspect, 1), t = m.age / m.lasts;
+  const long = Math.hypot(1, m.down), x0 = (2 * m.x - 1) * halfW, y0 = (1 - 2 * (m.y + slide)) * halfH;
+  const at = (s: number): [number, number] => [x0 + (m.to * m.run * s) / long, y0 - (m.down * m.run * s) / long];
+  return { line: [...at(t), ...at(Math.max(0, t - 0.42))] as V4, glow: smooth(0, 0.12, t) * (1 - smooth(0.6, 1, t)) };
+}
+
 // ---------- textures ----------
 type MapName = 'day' | 'night' | 'clouds';
 /** Sizes available for each map, in thousands of pixels across (see tools/make-space-assets.py). */
@@ -234,7 +254,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     res: u('uRes'), halfMin: u('uHalfMin'), f: u('uF'), earth: u('uEarth'), earthRot: u('uEarthRot'), cloudShift: u('uCloudShift'), wind: u('uWind'),
     sun: u('uSun'), sunVis: u('uSunVis'), sunScreen: u('uSunScreen'),
     starRot: u('uStarRot'), exposure: u('uExposure'),
-    air: u('uAir'), low: u('uLow'), time: u('uTime'), flash: u('uFlash'), slant: u('uSlant'), moon: u('uMoon'), moonTurn: u('uMoonTurn'),
+    air: u('uAir'), low: u('uLow'), time: u('uTime'), flash: u('uFlash'), slant: u('uSlant'), moon: u('uMoon'), moonTurn: u('uMoonTurn'), meteor: u('uMeteor'), meteorGlow: u('uMeteorGlow'),
   };
   const units: Record<MapName, number> = { day: 0, night: 1, clouds: 2 };
   gl.uniform1i(u('uDay'), 0); gl.uniform1i(u('uNight'), 1); gl.uniform1i(u('uClouds'), 2);
@@ -297,6 +317,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
   let night = sunBlend(opts.sky?.height ?? 38), nightTarget = night; // 0 the Sun 38° up, 1 deep night
   let air = airOf(opts.sky?.weather ?? null), airTarget = air;
   let moon = moonOf(opts.sky?.moon);
+  let meteor: Meteor | null = null, nextMeteor = 3 + 4 * Math.random();
   let flash = 0, nextFlash = 4;          // lightning: brightness now, seconds to the next
   const spinning = !opts.best;           // the stills show the opening exactly
   let quality = 1;                       // steps down if frames take too long
@@ -369,6 +390,9 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     gl.uniform1f(U.slant, 0.05 * air.wind);
     gl.uniform4f(U.moon, fr.moonAt[0], fr.moonAt[1], fr.moonAt[2], moon.lit);
     gl.uniform4fv(U.moonTurn, moon.turn);
+    const m = meteor && meteorAt(meteor, aspect, slide);
+    gl.uniform1f(U.meteorGlow, m ? m.glow * low * smooth(0.6, 0.95, night) : 0);
+    if (m) gl.uniform4fv(U.meteor, m.line);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
 
@@ -396,6 +420,9 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     // lightning: one soft flash every 7 to 16 seconds, fading out (never a rapid flicker)
     flash *= Math.exp(-dt / 0.3);
     if (air.storm > 0.5 && shown > 0.86 && (nextFlash -= dt) <= 0) { flash = 0.6 + 0.4 * Math.random(); nextFlash = 7 + 9 * Math.random(); }
+    // shooting stars: one every 5 to 14 seconds, in the night sky at the end of the dive
+    if (meteor && !HOLD_METEOR && (meteor.age += dt) > meteor.lasts) meteor = null;
+    if (!meteor && shown > 0.9 && night > 0.8 && air.clouds < 0.85 && (HOLD_METEOR || (nextMeteor -= dt) <= 0)) { meteor = newMeteor(); nextMeteor = 5 + 9 * Math.random(); }
     const idling = rate > 0 || drift > 0;
     // the Sun's height or the weather changing: over a couple of seconds
     const fading = night !== nightTarget || air !== airTarget;
@@ -411,7 +438,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
       shown = Math.abs(gap) < 1e-4 ? target : shown + gap * (1 - Math.exp(-dt / 0.12));
     }
     // only the slow spin or the clouds move: about 30 frames a second is plenty
-    if (moving || fading || (idling && now - lastDraw >= IDLE_FRAME)) { draw(); lastDraw = now; }
+    if (moving || fading || meteor || (idling && now - lastDraw >= IDLE_FRAME)) { draw(); lastDraw = now; }
     if (idling || fading || shown !== target) raf = requestAnimationFrame(tick);
     else last = 0;
   };

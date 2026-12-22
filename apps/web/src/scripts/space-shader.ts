@@ -39,6 +39,8 @@ uniform float uSlant;     // how much the wind leans the rain
 // the Moon: place on screen (shorter-side units), radius, lit share of the disc
 uniform vec4 uMoon;
 uniform vec4 uMoonTurn;   // cosine and sine of its tilt; sunlight on it, sideways and towards the viewer
+uniform vec4 uMeteor;      // a shooting star: its head (xy) and the end of its tail (zw), in screen units like p
+uniform float uMeteorGlow; // its brightness, 0 when there is none
 
 uniform sampler2D uDay;    // sRGB colour
 uniform sampler2D uNight;  // city lights, red channel
@@ -176,21 +178,59 @@ vec3 skyFrom(vec3 rd, vec3 up, float alt) {
 }
 
 // soft dark patch on the Moon
-float mare(vec2 q, float x, float y, float r) { return smoothstep(r * 1.25, r * 0.55, length(q - vec2(x, y))); }
+float mare(vec3 q, float x, float y, float r) { return smoothstep(r * 1.25, r * 0.55, length(q - vec3(x, y, sqrt(1.0 - x * x - y * y)))); }
+// noise over a ball: three flat pictures blended by the way the surface faces, so there is no seam
+float ballFbm(vec3 q, float size, float seed) {
+  vec3 k = q * q; k *= k; k /= k.x + k.y + k.z;
+  return k.z * fbm(q.xy * size + seed) + k.x * fbm(q.yz * size + seed + 31.0) + k.y * fbm(q.zx * size + seed + 57.0);
+}
 
-// the Moon's lit part at d (its disc is the unit circle), with its seas where they are on the near side
+// craters, one in most cells of a grid: a darker floor, a bright rim, and for a few a splash of light dust around them
+float craters(vec2 x) {
+  vec2 cell = floor(x), f = x - cell;
+  float s = 0.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 o = vec2(float(i), float(j)), h = hash22(cell + o + 7.0);
+    float r = 0.1 + 0.26 * h.x * h.x, d = length(o + 0.2 + 0.6 * h - f) / r;
+    s += (0.7 * exp(-pow((d - 1.0) * 4.0, 2.0)) - 0.8 * smoothstep(1.0, 0.6, d) + step(0.8, h.y) * 0.9 * exp(-d * 0.9)) * step(0.3, hash12(cell + o + 3.0));
+  }
+  return s;
+}
+float ballCraters(vec3 q, float size) {
+  vec3 k = q * q; k *= k * k; k /= k.x + k.y + k.z;
+  return k.z * craters(q.xy * size + sign(q.z) * 9.0) + k.x * craters(q.yz * size + sign(q.x) * 23.0) + k.y * craters(q.zx * size + sign(q.y) * 37.0);
+}
+
+// the Moon's lit part at d (its disc is the unit circle). The phase stays as it is in the sky today, while the
+// ball turns slowly (one round in 3 minutes): the near side with its seas, then the far side, which has hardly any
 vec3 moonFace(vec2 d) {
-  vec2 q = vec2(uMoonTurn.x * d.x + uMoonTurn.y * d.y, uMoonTurn.x * d.y - uMoonTurn.y * d.x);
-  vec3 n = vec3(q, sqrt(max(1.0 - dot(q, q), 0.0)));
+  vec2 f = vec2(uMoonTurn.x * d.x + uMoonTurn.y * d.y, uMoonTurn.x * d.y - uMoonTurn.y * d.x);
+  vec3 n = vec3(f, sqrt(max(1.0 - dot(f, f), 0.0)));
   float ndl = n.x * uMoonTurn.z + n.z * uMoonTurn.w;
-  vec2 w = q + 0.3 * (vec2(fbm(q * 3.0 + 3.0), fbm(q * 3.0 + 19.0)) - 0.48) + 0.1 * (vec2(vnoise(q * 13.0), vnoise(q * 13.0 + 31.0)) - 0.5);
+  float a = uTime * (2.0 * PI / 180.0), c = cos(a), s = sin(a);
+  vec3 q = vec3(c * n.x - s * n.z, n.y, s * n.x + c * n.z);
+  vec3 w = q + 0.3 * vec3(ballFbm(q, 3.0, 3.0) - 0.48, ballFbm(q, 3.0, 19.0) - 0.48, 0.0);
   float west = mare(w, -0.25, 0.5, 0.3) + mare(w, -0.58, 0.16, 0.32) + mare(w, -0.24, -0.26, 0.23) + mare(w, -0.55, -0.38, 0.13) + mare(w, 0.0, 0.8, 0.12);
   float east = mare(w, 0.25, 0.44, 0.19) + mare(w, 0.44, 0.14, 0.23) + mare(w, 0.66, -0.08, 0.15) + mare(w, 0.76, 0.3, 0.1) + mare(w, 0.48, -0.26, 0.1);
-  float tone = 0.95 - 0.5 * min(west + east, 1.0) * (0.75 + 0.5 * fbm(q * 5.0 + 60.0)) + 0.22 * (fbm(q * 9.0 + 40.0) - 0.5);
-  tone += 0.14 * smoothstep(0.16, 0.0, length(q - vec2(-0.13, -0.68)));                // Tycho, a bright crater in the south
+  float back = smoothstep(0.24, 0.12, length(w - vec3(0.45, 0.42, -0.79))) + 0.6 * smoothstep(0.34, 0.2, length(w - vec3(-0.1, -0.75, -0.65)));
+  float seas = min(west + east + back, 1.0);
+  float tone = 0.8 - 0.24 * seas * (0.75 + 0.5 * ballFbm(q, 5.0, 60.0)) + 0.42 * (ballFbm(q, 4.0, 40.0) - 0.48)
+             + (0.17 * ballCraters(q, 3.2) + 0.08 * ballCraters(q, 7.0)) * (1.0 - 0.75 * seas);
+  tone += 0.14 * smoothstep(0.16, 0.0, length(q - vec3(-0.13, -0.68, 0.72)));          // Tycho, a bright crater in the south
+  tone = 1.5 * pow(max(tone, 0.0), 3.0);                                               // the picture's own tone curve flattens bright tones: this puts the contrast back
   float lit = smoothstep(-0.02, 0.16, ndl) * (0.62 + 0.38 * sqrt(max(ndl, 0.0)));
   float earthshine = 0.012 * (1.0 - uMoon.w);                                          // the Earth's own light on a thin crescent
   return vec3(1.0, 0.965, 0.9) * tone * (lit * 1.5 + earthshine);
+}
+
+// a shooting star: a thin streak from uMeteor.zw (the end of its tail) to uMeteor.xy (its head)
+vec3 meteor(vec2 p) {
+  vec2 along = uMeteor.xy - uMeteor.zw;
+  float s = clamp(dot(p - uMeteor.zw, along) / max(dot(along, along), 1e-6), 0.0, 1.0);
+  float away = length(p - uMeteor.zw - along * s) * uHalfMin;          // drawing-buffer pixels from the streak
+  float wide = max(uHalfMin * 0.0022, 0.7) * (0.35 + 0.65 * s);
+  float head = length(p - uMeteor.xy) * uHalfMin / max(uHalfMin * 0.006, 1.2);
+  return (mix(vec3(0.45, 0.62, 1.0), vec3(1.0, 0.97, 0.9), s * s) * exp(-away * away / (wide * wide)) * s * s * 1.5 + vec3(1.0, 0.98, 0.94) * exp(-head * head) * 1.6) * uMeteorGlow;
 }
 
 vec3 sunGlow(vec3 rd, float sunVis) {
@@ -277,6 +317,7 @@ void main() {
       float e = max(dot(rd, up) + sqrt(max(2.0 * alt, 0.0)), 0.0);
       col += stars(rd, pixelAngle) * inside * (1.0 - smoothstep(-0.2, -0.03, dot(up, uSun))) * 0.8 * smoothstep(0.0, 0.25, e)
            * (1.0 - smoothstep(1.03, 0.99, moonAway) * step(0.001, moonUp)); // none in front of the Moon's dark side
+      if (uMeteorGlow > 0.0) col += meteor(p) * inside * smoothstep(0.02, 0.2, e);
       if (moonUp > 0.0) {
         float px = 1.0 / (uHalfMin * uMoon.z);                                 // one pixel, in Moon radii
         if (moonAway < 1.0 + px) col += moonFace(moonAt) * smoothstep(1.0 + px, 1.0 - px, moonAway) * moonUp;

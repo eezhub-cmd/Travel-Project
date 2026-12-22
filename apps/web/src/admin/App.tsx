@@ -84,7 +84,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { path: '/connectors', label: 'All connectors', icon: 'connectors' },
     { path: '/hotels', label: 'Hotel APIs', icon: 'hotels' },
     { path: '/own', label: 'GraceLink fares', icon: 'own' },
-    { path: '/visa', label: 'Visa services', icon: 'visa' },
+    { path: '/visa', label: 'Visa & services', icon: 'visa' },
   ] },
   { group: 'Site', items: [
     { path: '/content', label: 'Content', icon: 'content' },

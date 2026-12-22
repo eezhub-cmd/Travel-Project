@@ -7,7 +7,8 @@ import { publicRoutes } from './routes-public';
 import { adminRoutes, runHealthCheck } from './routes-admin';
 import { checkoutRoutes } from './routes-checkout';
 import { bookingHousekeeping } from './booking';
-import { BuiltinDuffelSchema, BuiltinTravelpayoutsSchema, createConnector, getSettings, listConnectors, now } from './repo';
+import { VisaSetupSchema } from '@gracelink/core';
+import { BuiltinDuffelSchema, BuiltinTravelpayoutsSchema, createConnector, getContent, getSettings, listConnectors, now } from './repo';
 
 type HEnv = { Variables: { app: AppContext } };
 
@@ -94,6 +95,10 @@ export async function scheduled(app: AppContext) {
       try { await runHealthCheck(app, row); } catch (e) { console.error('health check failed', row.id, e); }
     }
   }
+  // visa applications: the travellers' details go some days after the trip
+  const visa = VisaSetupSchema.safeParse(await getContent(app.db, 'visa_setup'));
+  const tripBefore = new Date(now() - (visa.success ? visa.data.global.retentionDays : 60) * 86400_000).toISOString().slice(0, 10);
+  await app.db.run('UPDATE visa_requests SET travellers_enc=NULL WHERE travellers_enc IS NOT NULL AND COALESCE(departure_date, travel_date)<?', tripBefore);
   const cutoff = now() - settings.logRetentionDays * 86400_000;
   await app.db.batch([
     { sql: 'DELETE FROM provider_logs WHERE created_at<?', params: [cutoff] },

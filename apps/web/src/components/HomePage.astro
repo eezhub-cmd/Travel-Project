@@ -3,7 +3,7 @@ import Base from '../layouts/Base.astro';
 import SearchForm from './SearchForm.astro';
 import Journey from './Journey.astro';
 import Coast from './Coast.astro';
-import { makeT, localePath, type Locale } from '../lib/i18n';
+import { makeT, type Locale } from '../lib/i18n';
 import { getContent } from '../lib/build-data';
 
 interface Props { locale: Locale }
@@ -24,13 +24,6 @@ const widgets = (content.widgets || []).filter((w: any) => w.active !== false &&
 
   <!-- the sea; the footer is its shore -->
   <Coast>
-  <section class="block container" data-visa-promo hidden>
-    <a class="visa-promo" href={localePath(locale, '/visa/')}>
-      <span><strong>{t('visa.title')}</strong><span>{t('visa.lead')}</span></span>
-      <span class="btn btn-gold">{t('nav.visa')} →</span>
-    </a>
-  </section>
-
   {widgets.map((w: any) => (
     <section class="block container">
       {w.title && <div class="section-head"><h2>{w.title}</h2></div>}
@@ -40,9 +33,6 @@ const widgets = (content.widgets || []).filter((w: any) => w.active !== false &&
   </Coast>
 
   <script>
-    import { getJson } from '../scripts/common';
-    // show the visa services block only when the team has switched it on
-    getJson<{ enabled: boolean }>('/visa').then((v) => { if (v.enabled) document.querySelector<HTMLElement>('[data-visa-promo]')!.hidden = false; }).catch(() => {});
     // Lazy-load partner widgets (allow-listed Travelpayouts hosts only) when they scroll into view
     const allowed = /^https:\/\/(tp\.media|tpwgt\.com|tpembd\.com|tpemd\.com|www\.travelpayouts\.com)\//;
     const io = new IntersectionObserver((entries) => entries.forEach((e) => {

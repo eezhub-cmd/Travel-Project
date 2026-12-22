@@ -111,11 +111,13 @@ What was tested: autocomplete against the live service; the cached-price adapter
 | Sub-ID on GetYourGuide links | GetYourGuide connector → Deep link | Unconfirmed; links are passed on unchanged |
 | Skyscanner, Booking.com, Agoda, Kiwi.com | Admin → Partner APIs (information only) | Access needs each partner's approval. Skyscanner and Booking.com then need a built-in adapter |
 | LiteAPI postback | connector postback (off) | LiteAPI's docs show no webhook; parameter names are placeholders |
-| WhatsApp number for visa requests | Admin → Visa services | Defaults to the contact WhatsApp number |
-| Visa fees | Admin → Visa services → Services | None built in; add a price note per service if you want |
-| Tamreer App ID and App Key | Admin → Visa services → Muqeem check | From vv.muqeem.sa → Direct Integration (API); start in the Test environment |
-| Tamreer daily limit and public checks | Admin → Visa services → Muqeem check | Default 200 checks a day, public checks off; confirm your Tamreer terms allow public checks |
-| Tamreer test sign-in host | Admin → Visa services → Muqeem check (test only) | Default: production host (see limitations) |
+| WhatsApp number for visa requests | Admin → Visa & services | Defaults to the contact WhatsApp number |
+| Visa fees | Admin → Visa & services → Services | None built in; add a price note per service if you want |
+| Global visas: which ones, fees, times, documents | Admin → Visa & services → Global visas | None built in, on purpose: rules differ by passport and change. Until you add some, travellers apply with the purpose of the trip and the team replies |
+| General services | Admin → Visa & services → General services | Starts with "Services for KSA residents"; add your own |
+| Tamreer App ID and App Key | Admin → Visa & services → Muqeem check | From vv.muqeem.sa → Direct Integration (API); start in the Test environment |
+| Tamreer daily limit and public checks | Admin → Visa & services → Muqeem check | Default 200 checks a day, public checks off; confirm your Tamreer terms allow public checks |
+| Tamreer test sign-in host | Admin → Visa & services → Muqeem check (test only) | Default: production host (see limitations) |
 | Muqeem main API (issue/extend visas) | not connected | Sold by Elm/Rabet to sponsoring establishments; not needed for checks |
 | Contact emails and office addresses | Admin → Content → Contacts | Empty; phone numbers are filled in |
 | Destination images and copy | Admin → Content | Short default texts; add your own images |

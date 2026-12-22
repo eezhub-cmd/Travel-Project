@@ -30,7 +30,7 @@
   --skel-a: #ece8de; --skel-b: #f6f3ec;
   --notice-bg: #fff8eb; --notice-line: #f1d9a8; --notice-ink: #6b4a12;
   --err-bg: #fdecee; --err-ink: #a11d2b; --yes-bg: #e3f4ec;
-  --btn-navy: #0e1735; --promo-bg: #0e1735; --promo-line: transparent; --amount: #0e1735;
+  --btn-navy: #0e1735; --amount: #0e1735;
   /* the glass search box */
   --glass-solid: rgba(255,255,255,.55); --glass-frost: rgba(255,255,255,.42);
   --glass-edge: rgba(7,11,26,.38);
@@ -55,7 +55,7 @@
   --skel-a: #111a35; --skel-b: #1a2550;
   --notice-bg: rgba(232,169,91,.1); --notice-line: rgba(232,169,91,.35); --notice-ink: #f0c987;
   --err-bg: rgba(161,29,43,.22); --err-ink: #ff9aa5; --yes-bg: rgba(79,211,155,.14);
-  --btn-navy: #24306a; --promo-bg: #111a35; --promo-line: #253159; --amount: #e9edf7;
+  --btn-navy: #24306a; --amount: #e9edf7;
   --glass-solid: rgba(17,26,53,.92); --glass-frost: rgba(17,26,53,.5);
   --glass-edge: rgba(0,0,0,.55);
   --glass-shadow: 0 24px 50px -16px rgba(0,0,0,.85), inset 0 1px 0 rgba(255,255,255,.14), inset 0 0 0 1px rgba(255,255,255,.07);
@@ -78,7 +78,7 @@
 [data-theme="light"]:is([data-weather="overcast"], [data-weather="snow"], [data-weather="fog"], [data-weather="rain"], [data-weather="storm"]) .journey-stage::after {
   content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(7,11,26,.4), transparent 45%); }
 /* the change of theme fades rather than flips (not on the first paint: the class is added after it) */
-.theme-fade body, .theme-fade .search-card, .theme-fade .field, .theme-fade .chip, .theme-fade .tabs button, .theme-fade .tab-link {
+.theme-fade body, .theme-fade .search-card, .theme-fade .field, .theme-fade .chip, .theme-fade .tabs button {
   transition: background-color .8s ease, color .8s ease, border-color .8s ease; }
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -138,22 +138,29 @@ button, input, select { font: inherit; color: inherit; }
     inset 0 1px 0 rgba(255,255,255,.7), inset 0 0 0 1px rgba(255,255,255,.1), inset 0 -1px 0 rgba(255,255,255,.35); }
 .journey.is-live ~ .journey-landing :is(.check, .powered), .coast-on .journey-landing :is(.check, .powered) { color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.85), 0 0 10px rgba(0,0,0,.7); }
 /* every control is blurred glass too: frosted (day) or smoky (night) when off, navy (day) or gold (night) when on */
-/* category tabs and the Visa services link share one row, which scrolls sideways on narrow screens */
+/* the category buttons are one row, which scrolls sideways on narrow screens */
 .tab-row { display: flex; gap: .25rem; overflow-x: auto; scrollbar-width: none; margin: -.15rem 0 .5rem; }
 .tab-row::-webkit-scrollbar { display: none; }
 .tabs { display: flex; gap: .25rem; flex: none; }
-.tabs button, .tab-link, .chip, .swap { border: 1px solid var(--pane-edge); background: var(--pane, var(--pane-solid)); color: var(--ink);
+.tabs button, .chip, .swap { border: 1px solid var(--pane-edge); background: var(--pane, var(--pane-solid)); color: var(--ink);
   -webkit-backdrop-filter: blur(12px) saturate(1.3); backdrop-filter: blur(12px) saturate(1.3);
   box-shadow: var(--pane-shadow); }
-.tab-link { text-decoration: none; }
 .tab-ico { flex: none; opacity: .9; }
-.tabs button, .tab-link { flex: none; padding: .35rem .8rem; border-radius: 999px; font-weight: 600; font-size: .9rem; cursor: pointer; display: inline-flex; gap: .4rem; align-items: center; }
-.tabs button:hover, .tab-link:hover, .chip:hover, .swap:hover { background: var(--pane-hover); }
+.tabs button { flex: none; padding: .35rem .8rem; border-radius: 999px; font-weight: 600; font-size: .9rem; cursor: pointer; display: inline-flex; gap: .4rem; align-items: center; }
+.tabs button:hover, .chip:hover, .swap:hover { background: var(--pane-hover); }
 .tabs button[aria-selected="true"], .chip[aria-pressed="true"], .chip.on { background: var(--chip-on-bg); border-color: var(--chip-on-edge); color: var(--chip-on-ink);
   box-shadow: var(--chip-on-shadow); }
 .trip-types { display: flex; gap: .35rem; flex-wrap: wrap; margin-bottom: .5rem; }
 .chip { border-radius: 999px; padding: .22rem .7rem; font-size: .84rem; cursor: pointer; }
 .fields { display: grid; gap: .4rem; grid-template-columns: 1fr; }
+/* phones: the two dates share a row, so the box is short enough to stay whole on the screen */
+@media (max-width: 759px) {
+  .search-card .fields:is(.flights, .hotels, .apply) { grid-template-columns: 1fr 1fr; }
+  .search-card .fields:is(.flights, .hotels, .apply) > :not(.half) { grid-column: 1 / -1; }
+  .search-card .fields > .half:has(+ [hidden]) { grid-column: 1 / -1; }
+  .search-card .od { gap: .4rem; }
+  .search-card .field input[type="date"] { font-size: .88rem; }
+}
 .field { position: relative; background: var(--pane, var(--pane-solid)); border: 1px solid var(--pane-edge); border-radius: 10px; padding: .3rem .7rem .32rem; min-width: 0;
   -webkit-backdrop-filter: blur(12px) saturate(1.3); backdrop-filter: blur(12px) saturate(1.3);
   box-shadow: var(--pane-shadow); }
@@ -192,6 +199,21 @@ button, input, select { font: inherit; color: inherit; }
   .fields.hotels:has(> [data-guests][hidden]):has(> [data-tour-pax][hidden]) { grid-template-columns: 2fr 1fr 1fr auto; }
   .search-btn { width: auto; min-width: 130px; }
   .legs .leg { grid-template-columns: 2fr 1fr auto; align-items: center; }
+}
+
+/* the Visa and General services panels: small glass cards that open a service */
+.svc-grid { display: grid; gap: .4rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.svc-tile { display: grid; align-content: center; gap: .1rem; min-height: 46px; padding: .45rem .75rem; border-radius: 10px; border: 1px solid var(--pane-edge); background: var(--pane, var(--pane-solid)); box-shadow: var(--pane-shadow);
+  -webkit-backdrop-filter: blur(12px) saturate(1.3); backdrop-filter: blur(12px) saturate(1.3); text-decoration: none; color: var(--ink); }
+.svc-tile:hover { background: var(--pane-hover); }
+.svc-tile strong { font-size: .9rem; line-height: 1.25; }
+.svc-tile small { display: none; font-size: .76rem; line-height: 1.35; color: var(--field-label); }
+.svc-tile:only-child { grid-column: 1 / -1; }
+@media (min-width: 760px) {
+  .svc-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .svc-tile small { display: block; }
+  .svc-tile:only-child { grid-column: auto; }
+  .fields.apply { grid-template-columns: 1.4fr 1.4fr 1fr 1fr auto; }
 }
 
 /* autocomplete + popovers */
@@ -303,6 +325,15 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
   .site-footer .cols { grid-template-columns: auto 1fr 1.35fr; align-items: center; gap: 2.5rem; }
   .site-footer .foot-brand { grid-column: auto; }
   .site-footer .legal { padding-inline-end: 40px; } }
+@media (max-width: 599px) { /* short, so the search box stays on the screen with it at the end of the home page */
+  .site-footer { padding-block: 1rem .8rem; }
+  .site-footer .cols { gap: .5rem 1rem; }
+  .site-footer .footer-logo .glm { width: 46px; }
+  .site-footer .footer-logo img { width: 108px; }
+  .site-footer h3 { font-size: .95rem; line-height: 1.3; }
+  .site-footer .company { font-size: .72rem; line-height: 1.3; margin-bottom: .15rem; }
+  .site-footer .phone { font-size: .8rem; line-height: 1.4; }
+  .site-footer .legal { margin-top: .5rem; padding-top: .45rem; font-size: .7rem; line-height: 1.35; gap: .1rem .9rem; justify-content: flex-start; } }
 /* home page: the footer is the shore. Its sand is the end of the sea picture (scripts/coast.ts); the plain colour is the fallback. */
 .site-footer.shore { margin-top: 0; border-top: 0; background: #c6ab8b; color: #2b2118; --foot-ink: #1a130c; --foot-line: rgba(43,33,24,.28); padding-top: .6rem; }
 .footer-logo.on-light { display: none; }
@@ -312,13 +343,15 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .coast-on .site-footer.shore, .coast-on[data-theme="dark"] .site-footer.shore { background: none; }
 
 /* ---------- home: the sea (components/Coast.astro) ---------- */
-.coast { position: relative; z-index: 1; min-height: clamp(420px, 62vh, 640px); background: linear-gradient(180deg, var(--paper), #cfd6da 14%, #22494a 15%, #38796a 80%, #c6ab8b 90%); }
+/* its height is set by scripts/coast.ts, so that the page ends with the whole search box on the screen */
+.coast { position: relative; z-index: 1; min-height: clamp(96px, 100vh - 420px, 640px); background: linear-gradient(180deg, var(--paper), #cfd6da 14%, #22494a 15%, #38796a 80%, #c6ab8b 90%); }
 [data-theme="dark"] .coast { background: linear-gradient(180deg, var(--paper), #40384a 14%, #0a1322 15%, #17323d 80%, #1f1c29 90%); }
 .coast-canvas { position: absolute; inset-inline: 0; top: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .6s; pointer-events: none; }
 .coast-on .coast-canvas { opacity: 1; }
 .coast-on .coast, .coast-on[data-theme="dark"] .coast { background: none; }
-.coast-on .journey.is-live ~ .journey-landing { background: none; }
-.coast-body { position: relative; z-index: 1; padding-block: 110px 150px; }
+.coast-on .journey ~ .journey-landing { background: none; }
+.coast-body { position: relative; z-index: 1; }
+.coast-body:has(.block) { padding-block: 110px 150px; }
 .coast-body .block { padding-block: .75rem; }
 
 .wa { position: fixed; inset-inline-end: 16px; bottom: 16px; z-index: 40; width: 52px; height: 52px; border-radius: 50%; background: #1f9d57; color: #fff; display: grid; place-items: center; box-shadow: var(--shadow); }
@@ -345,7 +378,7 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .visa .muted-note { color: var(--muted); font-size: .9rem; }
 .check-box { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.2rem; margin-top: 1rem; }
 .check-box h2 { font-size: 1.05rem; margin: 0 0 .3rem; }
-.visa-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.2rem; box-shadow: var(--shadow); }
+.visa-card { scroll-margin-top: 84px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.2rem; box-shadow: var(--shadow); }
 .visa-card form { display: grid; gap: .75rem; }
 .visa-card .services { border: 0; padding: 0; margin: 0; display: grid; gap: .5rem; }
 .visa-card .services legend { font-weight: 700; margin-bottom: .4rem; }
@@ -393,9 +426,27 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .vc-result dd { margin: 0; font-weight: 600; }
 .vc-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .btn.wide { width: 100%; }
-.visa-promo { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; background: var(--promo-bg); color: #fff; border: 1px solid var(--promo-line); border-radius: var(--radius); padding: 1.25rem 1.4rem; text-decoration: none; }
-.visa-promo > span:first-child { display: grid; gap: .3rem; max-width: 60ch; }
-.visa-promo strong { font-size: 1.15rem; color: var(--gold); }
+/* pages reached from the Visa and General services buttons */
+.switch { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 1.4rem; }
+.switch .chip { text-decoration: none; padding: .45rem 1rem; font-weight: 600; font-size: .92rem; background: var(--card); border-color: var(--line); }
+.switch .chip.on { background: var(--sel); color: var(--sel-ink); border-color: transparent; }
+.apply-steps { display: flex; gap: .4rem; list-style: none; padding: 0; margin: 0 0 1rem; font-size: .84rem; font-weight: 600; color: var(--muted); }
+.apply-steps li { flex: 1; border-top: 3px solid var(--line); padding-top: .4rem; }
+.apply-steps li.on { border-color: var(--gold); color: var(--ink); }
+.visa-card .step { display: grid; gap: .75rem; border: 0; padding: 0; margin: 0; min-width: 0; }
+.visa-card .step > h2, .traveller h3 { font-size: 1.05rem; margin: 0; }
+.visa-card .step-btns { display: flex; gap: .5rem; }
+.visa-card .step-btns .btn { flex: 1; }
+.visa-card .step-btns .btn-ghost { flex: none; }
+.traveller { display: grid; gap: .5rem; border: 1px solid var(--line); border-radius: 12px; padding: .8rem; }
+.apply-sum { margin: 0; display: grid; gap: .35rem; background: var(--paper); border-radius: 12px; padding: .8rem 1rem; font-size: .92rem; }
+.apply-sum div { display: flex; gap: .75rem; justify-content: space-between; }
+.apply-sum dt { color: var(--muted); }
+.apply-sum dd { margin: 0; font-weight: 600; text-align: end; }
+.svc .docs { white-space: pre-line; }
+.service-list { display: grid; gap: .75rem; }
+.service-list .svc { text-decoration: none; font: inherit; color: inherit; text-align: start; background: var(--card); width: 100%; }
+.service-list .svc:hover { border-color: var(--accent); }
 
 /* ---------- home page opening in space (components/Journey.astro, scripts/journey.ts, scripts/space-scene.ts) ---------- */
 /* Without JS, with reduced motion or Data Saver: a still banner with the title; the search box overlaps its foot. */
@@ -417,7 +468,7 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .journey-landing { position: relative; z-index: 6; background: var(--paper); display: flow-root; }
 
 /* Live: the film. One screen of scrolling per chapter, then half a screen for the landing. */
-.journey.is-live { height: calc((var(--screens) + 1.5) * 100vh); height: calc((var(--screens) + 1.5) * 100svh); }
+.journey.is-live { height: calc((var(--screens) + 1.25) * 100vh); height: calc((var(--screens) + 1.25) * 100svh); }
 .journey.is-live .journey-pin { position: sticky; top: 0; height: 100vh; height: 100svh; min-height: 0; }
 .journey.is-live .journey-cap, .journey.is-live .journey-hint, .journey.is-live .journey-progress { display: block; }
 .journey-intro, .journey-cap, .journey-hint, .journey-progress { transition: opacity .5s ease, transform .5s ease; }

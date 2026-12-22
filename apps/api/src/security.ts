@@ -15,6 +15,9 @@ async function aesKey(rawB64: string): Promise<CryptoKey> {
   return key;
 }
 
+/** Ties a visa application's encrypted travellers to its row. */
+export const visaTravellersAad = (id: string) => `visa:${id}`;
+
 export async function encryptSecret(plain: string, keyB64: string, aad: string): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(aad) }, await aesKey(keyB64), enc.encode(plain));

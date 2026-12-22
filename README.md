@@ -134,7 +134,8 @@ The menu bar stays fixed at the top of the screen on every page. Over the openin
 
 **Time of day and weather.** On top of light and dark, the site follows the time of day and the weather where the visitor is:
 - **The sky:** the dive at the end of the home page's opening ends with the Sun at its real height for the visitor: dawn and dusk glow orange and rose, night has stars. Clouds cover as much of the sky as they do there now, with rain, snow, fog or thunderstorms (one soft flash every 7 to 16 seconds) and clouds drifting with the wind.
-- **The Moon:** clear and cloudy nights show the Moon in its real shape for that date, worked out from the positions of the Sun and Moon (`packages/core/src/moon.ts`, checked against known new and full moons). It grows and shrinks through the month, is tilted by the visitor's latitude, and is upside down south of the equator, as it really looks there. Its place on the screen is fixed, so it stays clear of the header and the search box, and it shows on every clear night, even when the real Moon is below the horizon. It fades behind thick cloud, rain and fog, and lights a path on the sea; around new Moon the sky is dark.
+- **The Moon:** clear and cloudy nights show the Moon in its real shape for that date, worked out from the positions of the Sun and Moon (`packages/core/src/moon.ts`, checked against known new and full moons). It grows and shrinks through the month, is tilted by the visitor's latitude, and is upside down south of the equator, as it really looks there. Its place on the screen is fixed, so it stays clear of the header and the search box, and it shows on every clear night, even when the real Moon is below the horizon. It fades behind thick cloud, rain and fog, and lights a path on the sea; around new Moon the sky is dark. The ball itself turns slowly, once in three minutes, while its lit shape stays the real one.
+- **Shooting stars:** every 5 to 14 seconds one crosses the night sky when it is not overcast (`newMeteor` in `space-scene.ts`). `?theme=night&meteor=0.5` holds one still.
 - **The page:** its ground colour is tinted at dawn and dusk (within 6° of the horizon) and turns a cooler grey in bad weather. Text colours stay readable throughout. The tints are in `global.css` under `data-phase` and `data-weather`.
 - **Where the weather comes from:** [MET Norway](https://api.met.no/) (CC BY 4.0, commercial use allowed, no key; the credit is on the terms page, linked from the footer, and must stay). The browser asks this site's `/api/weather` every half hour, and only the server contacts MET Norway, with the place rounded to half a degree (about 50 km). Answers are cached until MET Norway says they expire. See `apps/api/src/weather.ts`.
 - **The sea:** the horizon lies behind the clear glass of the search box (`BEHIND` in `coast.ts`), so the water comes right up to it and under it. Breakers roll in, green where light shines through them, and foam washes over the sand that the slim footer stands on (`Coast.astro`, `scripts/coast.ts`, `scripts/coast-shader.ts`). It is drawn live like the sky, with the same light and weather: orange at dawn and dusk, dark at night, grey under cloud, hazy in fog, with rain or snow, and higher waves in more wind. The water's surface is 40 real waves of different lengths, each moving at its natural speed, worked out once per picture into a small tile (`RIPPLES` in `coast-shader.ts`) that the picture then uses at several sizes. It downloads nothing and runs only while on screen. It starts at a moderate sharpness, times the graphics chip, and goes up to every pixel of the screen (4K at most) where there is time for it, or down on slow devices; the slowest get a still picture. With reduced motion it is a still picture; without WebGL2, plain sea and sand colours. The visa banner and home page widgets float over the water. Other pages have the same slim footer on navy. The colours are at the top of `coast.ts`; the sand is light with dark text in the light theme and dark with light text in the dark theme, so the footer stays readable.
@@ -149,7 +150,7 @@ The menu bar stays fixed at the top of the screen on every page. Over the openin
 - **Fallback:** without WebGL2 the still image stays and the captions still follow the scroll. Without JavaScript, with reduced motion or with Data Saver on, the top of the page is a still banner with the title and the search box right below it.
 - **Text:** the title and subtitle come from the CMS banner, or from `hero.*` in `apps/web/src/lib/i18n.ts`. The captions and "Scroll to explore" are `journey.*`. All of them can be overridden on the admin Translations page.
 - **Earth spin and clouds:** `SPIN_RATE` in `space-scene.ts` sets the spin speed in degrees per second. The spin slows to a stop as the camera comes down into the sky, and from there the low clouds drift slowly and change shape instead (`WIND`). While only the spin or the clouds move, the scene draws about 30 times a second, and never off screen or in a background tab. The Sun's path for the day and night endings is `SUN_ANGLE_DAY` and `SUN_ANGLE_NIGHT`.
-- **Timing:** the opening takes four screen heights of scrolling (`--screens` on the section in `Journey.astro`): one each for the first two chapters, two for the dive. The landing takes half a screen (`LANDING` in `journey.ts`), and where each chapter starts is `BOUNDS` in `journey.ts`. `SLIDE` in `journey.ts` sets how far the frozen picture slides up. The camera, Earth and Sun follow keyframes at the top of `space-scene.ts`.
+- **Timing:** the opening takes four screen heights of scrolling (`--screens` on the section in `Journey.astro`): one each for the first two chapters, two for the dive. The landing takes a quarter of a screen (`LANDING` in `journey.ts`; the search box is already rising by then, so there is no empty sky to scroll past), and at the end of the page the whole box stays on the screen: `coast.ts` makes the sea just tall enough (`fitSea`). On phones shorter than about 760 pixels the box and the footer do not fit together. Where each chapter starts is `BOUNDS` in `journey.ts`. `SLIDE` in `journey.ts` sets how far the frozen picture slides up. The camera, Earth and Sun follow keyframes at the top of `space-scene.ts`.
 
 ## Deployment
 
@@ -361,16 +362,31 @@ An Arabic version of this section follows.
 
 </div>
 
+## Global visas and general services
+
+The **Visa** button in the search box has two options:
+
+- **Global visa:** the traveller enters their passport country, destination, arrival date and number of travellers, and carries on at `/visa/apply/`: the trip, the travellers (names, birth dates, passport expiry dates), then contact details. The application is saved and WhatsApp opens with a summary and a reference code (`GV…`).
+- **KSA visa services:** the services of the next section.
+
+The **General services** button lists your own services. "Services for KSA residents" is the first; the list also has its own page, `/services/`.
+
+Set it up in **Admin → Visa & services**:
+
+1. **Global visas:** nothing about visa rules, fees or times is built in. Without any entry, travellers can apply for every country: they give the purpose of the trip and your team replies. To offer a visa with a name, price note, processing time and documents, add it here with the destination's two-letter code, and the passports it is for (empty = all). Check each entry against the destination's official source and keep it up to date.
+2. **General services:** add, hide and reorder services. Each opens the KSA residents page, a short request form (reference `SR…`), or a link.
+3. **Requests:** all requests in one list. Birth and passport dates of visa applications are stored encrypted, are left out of the WhatsApp message, and are shown to managers on request (each look goes in the audit log). They are erased 60 days after the trip; change that under Global visas.
+
 ## Visa services: KSA visa requests on WhatsApp and instant visa checks
 
 [العربية](#بالعربية-خدمات-التأشيرات) · the same guide in Arabic is below.
 
-The site has a visa page (`/visa/` and `/ar/visa/`). It is linked in the header and the footer, and on the homepage when the service is on. A resident picks a service (exit/re-entry single or multiple, extension, final exit, or a status inquiry), enters their name and mobile number, and presses **Send to our team on WhatsApp**. The iqama number, nationality, visa duration, travel date and notes are optional. WhatsApp opens with the request and a reference code such as `VSP0U0M7DXWJ`; they press send and your team takes it from there.
+The site has a visa page (`/visa/` and `/ar/visa/`). It is linked in the header and the footer, and behind the search box's **Visa** and **General services** buttons. A resident picks a service (exit/re-entry single or multiple, extension, final exit, or a status inquiry), enters their name and mobile number, and presses **Send to our team on WhatsApp**. The iqama number, nationality, visa duration, travel date and notes are optional. WhatsApp opens with the request and a reference code such as `VSP0U0M7DXWJ`; they press send and your team takes it from there.
 
-Set it up in **Admin → Visa services** (managers and super admins):
+Set it up in **Admin → Visa & services** (managers and super admins):
 
 1. Switch it **on**, enter the WhatsApp number that receives visa requests (empty = the contact WhatsApp number), and keep or change the official check link. Save.
-2. **Services**: edit the names and descriptions in English and Arabic, reorder them, hide some, or add your own. No fees are built in; add a price note if you want to show them. Turn on **Ask for the visa duration** for services that need it. A link can preselect a service: `/visa/?service=final_exit`.
+2. **KSA services**: edit the names and descriptions in English and Arabic, reorder them, hide some, or add your own. No fees are built in; add a price note if you want to show them. Turn on **Ask for the visa duration** for services that need it. A link can preselect a service: `/visa/?service=final_exit`.
 3. **Requests**: every request is listed with its reference, service, name, mobile number, the last 4 digits of the iqama number and the other details. Set the status (new, contacted, in progress, done, cancelled), add a team note, and delete requests you no longer need.
 
 Privacy: the full iqama number only goes into the traveller's own WhatsApp message; the database keeps the last 4 digits. The form asks for consent to keep the name and mobile number, has a hidden spam trap, and allows 10 requests a minute per visitor. Every status change and deletion is in the audit log.
@@ -384,7 +400,7 @@ Tamreer is the API of Muqeem's Visa Validity Portal (vv.muqeem.sa → **Direct I
 
 It does not issue or extend visas; those requests still come to your team through the form above. The platform follows "Tamreer REST Services – Integration Guide" v1.2: sign-in with App ID and App Key, then `er/check` and `visit/check` with the token.
 
-Set it up in **Admin → Visa services → Muqeem check**:
+Set it up in **Admin → Visa & services → Muqeem check**:
 
 1. On vv.muqeem.sa, open **Direct Integration (API)**, add an application (or use yours) and copy its **App ID** and **App Key**.
 2. Paste them under **App ID and App Key** and press **Save keys**. They are encrypted, shown only masked, and never sent to the website. Press **Test sign-in**.
@@ -407,9 +423,9 @@ What to know:
 
 ### بالعربية: خدمات التأشيرات
 
-في الموقع صفحة للتأشيرات (<span dir="ltr">`/ar/visa/`</span>)، وروابطها في أعلى الموقع وأسفله، وفي الصفحة الرئيسية عند تفعيل الخدمة. يختار المقيم الخدمة (خروج وعودة مفردة أو متعددة، أو تمديد، أو خروج نهائي، أو استعلام عن حالة تأشيرة)، ويكتب اسمه ورقم جواله، ثم يضغط **أرسل إلى فريقنا عبر واتساب**. رقم الإقامة والجنسية ومدة التأشيرة وتاريخ السفر والملاحظات اختيارية. يفتح واتساب برسالة فيها الطلب ورقم مرجعي، فيضغط «إرسال» ويتولى فريقكم الباقي.
+في الموقع صفحة للتأشيرات (<span dir="ltr">`/ar/visa/`</span>)، وروابطها في أعلى الموقع وأسفله، وخلف زرّي «التأشيرات» و«خدمات عامة» في مربع البحث. يختار المقيم الخدمة (خروج وعودة مفردة أو متعددة، أو تمديد، أو خروج نهائي، أو استعلام عن حالة تأشيرة)، ويكتب اسمه ورقم جواله، ثم يضغط **أرسل إلى فريقنا عبر واتساب**. رقم الإقامة والجنسية ومدة التأشيرة وتاريخ السفر والملاحظات اختيارية. يفتح واتساب برسالة فيها الطلب ورقم مرجعي، فيضغط «إرسال» ويتولى فريقكم الباقي.
 
-الإعداد من صفحة **Visa services** في لوحة الإدارة:
+الإعداد من صفحة **Visa & services** في لوحة الإدارة:
 
 1. فعّل الخدمة، وأدخل رقم واتساب الذي يستقبل طلبات التأشيرات (إذا تُرك فارغاً يُستخدم رقم واتساب في بيانات التواصل)، ثم اضغط **Save**.
 2. **Services (الخدمات):** عدّل الأسماء والأوصاف بالعربية والإنجليزية، أو رتّبها، أو أخفِ بعضها، أو أضف خدمات جديدة. لا توجد رسوم مدخلة مسبقاً؛ أضف ملاحظة سعر إن أردت عرض الرسوم.
@@ -421,7 +437,7 @@ What to know:
 
 «تمرير» هي الواجهة البرمجية لبوابة التحقق من التأشيرات في مقيم (vv.muqeem.sa ← **الربط المباشر (API)**). تُظهر هل يستطيع صاحب التأشيرة دخول المملكة: تأشيرة الخروج والعودة للمقيم (برقم الإقامة أو رقم التأشيرة مع بيان مطابقة)، وتأشيرة الزيارة للزائر (برقم التأشيرة أو رقم الحدود مع تاريخ الميلاد). لا تُصدر «تمرير» التأشيرات ولا تمددها؛ تلك الطلبات تصل إلى فريقكم كما سبق.
 
-الإعداد من **Visa services ← Muqeem check**:
+الإعداد من **Visa & services ← Muqeem check**:
 
 1. من بوابة مقيم افتح **الربط المباشر (API)** وانسخ **معرف التطبيق (App ID)** و**مفتاح التطبيق (App Key)**.
 2. ألصقهما واضغط **Save keys**، ثم **Test sign-in**. يُحفظان مشفّرين ولا يُرسلان إلى الموقع.
@@ -459,7 +475,7 @@ To add a ready-made partner in code: put its connector file in `examples/connect
 
 ## Hotel APIs
 
-The search box always has these buttons: **Flights**, **Hotels**, **Rent a car**, **Tour packages** and **Visa services** (a link to the visa services page). Insurance, eSIM, transfers and "More" appear once one of their connectors is switched on. The list of always-on categories is `ALWAYS` in `apps/web/src/components/SearchForm.astro`.
+The search box always has these buttons: **Flights**, **Hotels**, **Rent a car**, **Tour packages**, **Visa** and **General services** (see [Global visas and general services](#global-visas-and-general-services)). Insurance, eSIM, transfers and "More" appear once one of their connectors is switched on. The list of always-on categories is `ALWAYS` in `apps/web/src/components/SearchForm.astro`.
 
 - **Rent a car** asks for the pick-up city and the pick-up and drop-off dates; **Tour packages** asks for the destination, start and end dates and the number of travellers. Connect car and tour partners in **All connectors** (category `cars` or `tours`), the same way as any connector.
 - **No partner switched on yet** for a category: the results page offers **Send my request on WhatsApp** instead (see below), so all these buttons are useful from day one.

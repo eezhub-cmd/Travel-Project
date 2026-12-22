@@ -18,6 +18,7 @@ const MAX_PIXELS = 8_300_000;     // about a 4K screen
 const MIN_PIXELS = 350_000;
 const FAST = 9, SLOW = 24;        // ms the graphics chip may take before the picture gets sharper, or coarser
 const HAZE = 150;                 // px over which the sky picture turns into haze
+const MIN_SEA = 96, MAX_SEA = 640; // px between the search box and the footer
 const BEACH = 104;                // px of beach between the shoreline and the footer
 const BEHIND = 0.42;              // the horizon lies behind the search box, this share of its height from the top
 const BREAKERS = 0.12;            // breakers coming in per second
@@ -64,12 +65,26 @@ function lookOf(s: Sky): number[] {
   return [...colours.flat(), ...sand, ...glint, shine, wave, air.rain, air.snow, air.fog, 0.05 * air.wind, moonlit, height];
 }
 
+/** The sea is only as tall as leaves the whole search box on the screen, between the header and the shore, at the
+ *  end of the page; on screens too small for that it is a narrow strip. */
+function fitSea(root: HTMLElement, card: Element | null | undefined, footer: Element): void {
+  const header = document.querySelector<HTMLElement>('.site-header')?.offsetHeight ?? 64;
+  // (the document's height, not the window's: that one changes as a phone's address bar comes and goes)
+  const room = document.documentElement.clientHeight - header - 20 - (card?.getBoundingClientRect().height ?? 0) - footer.getBoundingClientRect().height;
+  root.style.minHeight = `${Math.round(Math.min(MAX_SEA, Math.max(MIN_SEA, room)))}px`;
+}
+
 export function initCoast(root: HTMLElement): void {
   const canvas = root.querySelector<HTMLCanvasElement>('.coast-canvas');
   const footer = document.querySelector<HTMLElement>('.site-footer');
   const landing = document.querySelector<HTMLElement>('.journey-landing');
   const card = landing?.querySelector<HTMLElement>('.search-card');
   if (!canvas || !footer || !landing) return;
+  const fit = () => fitSea(root, card, footer);
+  fit();
+  const sizes = new ResizeObserver(fit);
+  for (const el of [card, footer]) if (el) sizes.observe(el);
+  addEventListener('resize', fit, { passive: true });
   const gl = canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false, premultipliedAlpha: true });
   if (!gl) return;
   const sea = program(gl, SEA), bake = program(gl, NOISE), ripples = program(gl, RIPPLES);

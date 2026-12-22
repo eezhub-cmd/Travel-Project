@@ -10,6 +10,8 @@
     "./schema": "./src/schema.ts",
     "./content-defaults": "./src/content-defaults.ts",
     "./places": "./src/places.ts",
+    "./countries": "./src/countries.ts",
+    "./global-visa": "./src/global-visa.ts",
     "./moon": "./src/moon.ts",
     "./merge": "./src/merge.ts",
     "./mapping": "./src/mapping.ts",

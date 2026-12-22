@@ -2,9 +2,9 @@
  * Home page opening (components/Journey.astro). While the section is pinned, the scroll position
  * moves the space scene (scripts/space-scene.ts): sunrise over the edge of the Earth, the Sun
  * swinging round to light Arabia, then a dive down through the clouds. After the last chapter
- * comes the landing: the picture stays still and slides up to fill the top half, and the search
- * box, which follows the section, rises into the lower half. Then the pin lets go and the page
- * scrolls normally. The dive ends in the visitor's own sky: the Sun's height there now (dawn, day,
+ * comes the landing: the picture stays still and slides up, and the search box, which follows the
+ * section, is already there: it starts to rise near the end of the dive, so no empty sky is left to
+ * scroll past. Then the pin lets go, and the page ends with the whole box still on the screen (coast.ts). The dive ends in the visitor's own sky: the Sun's height there now (dawn, day,
  * sunset, night) and the weather (clouds, rain, snow, fog, storm), both from the scripts in Base.astro.
  *
  * - the scene starts only after the page's load event, so the still image (the LCP element) and
@@ -17,7 +17,7 @@ import { createSpaceScene, type SpaceScene } from './space-scene';
 import { currentSky } from './sky';
 
 /** Scroll used by the landing, in screen heights. The story itself takes --screens screens (Journey.astro, global.css). */
-const LANDING = 0.5;
+const LANDING = 0.25;
 /** Where each chapter starts and ends, as a share of the story: the last one, the dive from orbit to the ground, gets half. */
 const BOUNDS = [0, 0.25, 0.5, 1];
 /** How far the frozen picture slides up at most, as a share of the screen height. It slides less where the search
