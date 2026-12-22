@@ -12,9 +12,11 @@ interface Props {
   path: string;
   solidHeader?: boolean;
   noindex?: boolean;
+  /** the footer is the shore of the sea above it (home page, components/Coast.astro) */
+  shore?: boolean;
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
 }
-const { locale, title, description, path, solidHeader = false, noindex = false, jsonLd } = Astro.props;
+const { locale, title, description, path, solidHeader = false, noindex = false, shore = false, jsonLd } = Astro.props;
 const content = await getContent();
 const overrides = content.translations?.[locale] || {};
 const t = makeT(locale, overrides);
@@ -168,25 +170,25 @@ const org = {
   <main id="main">
     <slot />
   </main>
-  <footer class="site-footer" id="contact">
+  <footer class:list={['site-footer', { shore }]} id="contact">
     <div class="container">
       <div class="cols">
-        <div>
-          <p class="footer-logo"><Fragment set:html={logoMarkSvg('gold', 'glm-foot')} /><img src="/brand/wordmark-gold-tag.webp" width="480" height="124" alt={contacts.brand} loading="lazy" decoding="async" /></p>
-          <p>{t('hero.subtitle')}</p>
-          <p><a href={localePath(locale, '/visa/')}>{t('nav.visa')} →</a></p>
+        <div class="foot-brand">
+          <p class="footer-logo on-dark"><Fragment set:html={logoMarkSvg('gold', 'glm-foot')} /><img src="/brand/wordmark-gold-tag.webp" width="480" height="124" alt={contacts.brand} loading="lazy" decoding="async" /></p>
+          {shore && <p class="footer-logo on-light"><Fragment set:html={logoMarkSvg('blue', 'glm-shore')} /><img src="/brand/wordmark-blue-tag.webp" width="480" height="123" alt={contacts.brand} loading="lazy" decoding="async" /></p>}
+          <a href={localePath(locale, '/visa/')}>{t('nav.visa')} →</a>
         </div>
         {contacts.offices.map((o: any) => (
-          <div>
+          <div class="office">
             <h3>{o.name[locale]}</h3>
-            <p style="margin:.1rem 0 .5rem;opacity:.8">{o.company}</p>
+            <p class="company">{o.company}</p>
             <ul>{o.phones.map((p: string) => <li><a class="phone" href={`tel:${p.replace(/[^+\d]/g, '')}`}>{p}</a></li>)}</ul>
             {o.email && <p><a href={`mailto:${o.email}`}>{o.email}</a></p>}
             {o.address && <p>{o.address}</p>}
           </div>
         ))}
       </div>
-      <p class="disclosure">{t('footer.disclosure')}<br />© {year} {contacts.brand}. {t('footer.rights')}<br /><a href="https://www.solarsystemscope.com/textures/" rel="noopener">{t('footer.imagery')}</a><br /><a href="https://api.met.no/doc/License" rel="noopener">{t('footer.weather')}</a></p>
+      <p class="disclosure">{t('footer.disclosure')} © {year} {contacts.brand}. {t('footer.rights')} <a href="https://www.solarsystemscope.com/textures/" rel="noopener">{t('footer.imagery')}</a> <a href="https://api.met.no/doc/License" rel="noopener">{t('footer.weather')}</a></p>
     </div>
   </footer>
   {contacts.whatsapp && (

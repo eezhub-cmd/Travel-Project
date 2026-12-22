@@ -105,9 +105,9 @@ button, input, select { font: inherit; color: inherit; }
 .brand .glm { width: 62px; }
 .brand-word { width: 136px; height: auto; }
 @media (min-width: 600px) { .brand .glm { width: 80px; } .brand-word { width: 172px; } }
-.footer-logo { display: inline-flex; flex-direction: column; align-items: center; gap: .5rem; margin: 0 0 .8rem; }
-.footer-logo .glm { width: 168px; }
-.footer-logo img { width: 210px; height: auto; }
+.footer-logo { display: inline-flex; align-items: center; gap: .7rem; margin: 0; }
+.footer-logo .glm { width: 72px; }
+.footer-logo img { width: 150px; height: auto; }
 .nav { margin-inline-start: auto; display: flex; align-items: center; gap: .25rem; }
 .nav a, .nav button, .nav select { text-decoration: none; background: transparent; border: 0; color: inherit; padding: .5rem .6rem; border-radius: 999px; font-size: .92rem; cursor: pointer; }
 .nav a:hover, .nav button:hover { background: rgba(255,255,255,.12); }
@@ -282,14 +282,39 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .leg-tabs { display: flex; gap: .4rem; margin-bottom: .75rem; flex-wrap: wrap; }
 
 /* ---------- footer ---------- */
-.site-footer { position: relative; z-index: 2; background: var(--night); color: #cfd3df; padding-block: 3rem 2rem; margin-top: 2rem; font-size: .92rem; border-top: 1px solid var(--line); }
-.site-footer h3 { color: #fff; font-family: var(--font-display); font-weight: 500; font-size: 1.15rem; margin: 0 0 .6rem; }
-.site-footer .cols { display: grid; gap: 2rem; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
-.site-footer a { color: #fff; text-decoration: none; }
+.site-footer { position: relative; z-index: 2; background: var(--night); color: #cfd3df; padding-block: 1.5rem 1.1rem; margin-top: 2rem; font-size: .88rem; border-top: 1px solid var(--line); --foot-ink: #fff; --foot-line: rgba(255,255,255,.14); }
+.site-footer h3 { color: var(--foot-ink); font-family: var(--font-display); font-weight: 500; font-size: 1.05rem; margin: 0; }
+.site-footer .cols { display: grid; gap: 1rem 1.5rem; grid-template-columns: 1fr 1fr; align-items: start; }
+.site-footer .foot-brand { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1.5rem; }
+.site-footer .company { margin: 0 0 .3rem; font-size: .82rem; }
+.site-footer a { color: var(--foot-ink); text-decoration: none; }
 .site-footer a:hover { text-decoration: underline; }
-.site-footer ul { list-style: none; padding: 0; margin: 0; display: grid; gap: .3rem; }
-.site-footer .disclosure { border-top: 1px solid rgba(255,255,255,.12); margin-top: 2rem; padding-top: 1.25rem; font-size: .82rem; opacity: .8; }
-.phone { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+.site-footer ul { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .15rem 1.1rem; }
+.phone { direction: ltr; unicode-bidi: isolate; white-space: nowrap; }
+.site-footer .disclosure { border-top: 1px solid var(--foot-line); margin: .9rem 0 0; padding-top: .7rem; font-size: .76rem; }
+@media (max-width: 979px) { .site-footer .disclosure { padding-inline-end: 60px; } } /* clear of the WhatsApp button */
+@media (min-width: 980px) {
+  .site-footer .cols { grid-template-columns: auto 1fr 1.35fr; align-items: center; gap: 2.5rem; }
+  .site-footer .foot-brand { grid-column: auto; }
+  .site-footer .disclosure { padding-inline-end: 40px; } }
+/* home page: the footer is the shore. Its sand is the end of the sea picture (scripts/coast.ts); the plain colour is the fallback. */
+.site-footer.shore { margin-top: 0; border-top: 0; background: #c6ab8b; color: #2b2118; --foot-ink: #1a130c; --foot-line: rgba(43,33,24,.28); padding-top: .6rem; }
+.footer-logo.on-light { display: none; }
+[data-theme="light"] .shore .footer-logo.on-light { display: inline-flex; }
+[data-theme="light"] .shore .footer-logo.on-dark { display: none; }
+[data-theme="dark"] .site-footer.shore { background: #1f1c29; color: #dcdeea; --foot-ink: #fff; --foot-line: rgba(255,255,255,.18); }
+.coast-on .site-footer.shore, .coast-on[data-theme="dark"] .site-footer.shore { background: none; }
+
+/* ---------- home: the sea (components/Coast.astro) ---------- */
+.coast { position: relative; z-index: 1; min-height: clamp(430px, 74vh, 720px); background: linear-gradient(180deg, var(--paper), #cfd6da 14%, #22494a 15%, #38796a 80%, #c6ab8b 90%); }
+[data-theme="dark"] .coast { background: linear-gradient(180deg, var(--paper), #40384a 14%, #0a1322 15%, #17323d 80%, #1f1c29 90%); }
+.coast-canvas { position: absolute; inset-inline: 0; top: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .6s; pointer-events: none; }
+.coast-on .coast-canvas { opacity: 1; }
+.coast-on .coast, .coast-on[data-theme="dark"] .coast { background: none; }
+.coast-on .journey.is-live ~ .journey-landing { background: none; }
+.coast-body { position: relative; z-index: 1; padding-block: 170px 150px; }
+.coast-body .block { padding-block: .75rem; }
+
 .wa { position: fixed; inset-inline-end: 16px; bottom: 16px; z-index: 40; width: 52px; height: 52px; border-radius: 50%; background: #1f9d57; color: #fff; display: grid; place-items: center; box-shadow: var(--shadow); }
 .wa svg { width: 26px; height: 26px; }
 

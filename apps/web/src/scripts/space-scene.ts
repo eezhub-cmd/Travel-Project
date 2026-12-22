@@ -18,6 +18,7 @@
  * from Solar System Scope (CC BY 4.0, based on NASA data).
  */
 import { VERTEX, FRAGMENT } from './space-shader';
+import { airOf, type Air, type Sky } from './sky';
 
 type V3 = [number, number, number];
 type Keys = Array<[t: number, value: number]>;
@@ -173,27 +174,6 @@ type MapName = 'day' | 'night' | 'clouds';
 /** Sizes available for each map, in thousands of pixels across (see tools/make-space-assets.py). */
 const SIZES: Record<MapName, number[]> = { day: [2, 4, 8], night: [2, 4], clouds: [2, 4] };
 const FILE: Record<MapName, string> = { day: 'earth-day', night: 'earth-night', clouds: 'earth-clouds' };
-
-/** The sky to end the dive in. */
-export interface Sky {
-  /** the Sun's height above the horizon, degrees */
-  height: number;
-  /** null: not known, a few clouds */
-  weather: { kind: string; clouds: number; intensity: number; wind: number } | null;
-}
-
-/** The weather as numbers the scene can fade between. */
-interface Air { clouds: number; rain: number; snow: number; fog: number; storm: number; wind: number }
-function airOf(w: Sky['weather']): Air {
-  if (!w) return { clouds: 0.5, rain: 0, snow: 0, fog: 0, storm: 0, wind: 1 };
-  const wet = w.kind === 'rain' || w.kind === 'storm';
-  return {
-    // rain and snow fall from a mostly covered sky, whatever the hourly average says
-    clouds: Math.max(w.clouds, wet || w.kind === 'snow' ? 0.85 : 0), rain: wet ? Math.max(w.intensity, 0.35) : 0,
-    snow: w.kind === 'snow' ? Math.max(w.intensity, 0.35) : 0, fog: w.kind === 'fog' ? 1 : 0, storm: w.kind === 'storm' ? 1 : 0,
-    wind: Math.min(3.5, Math.max(0.4, w.wind / 4)),
-  };
-}
 
 export interface SpaceOptions {
   /** Called once, when the first frame is on the canvas. */

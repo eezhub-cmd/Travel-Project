@@ -1,0 +1,17 @@
+---
+/**
+ * The home page below the search box: the sea, from the horizon where the opening's sky ends to the
+ * shore that the footer stands on (Base.astro with `shore`). Drawn live by src/scripts/coast.ts with the
+ * visitor's own light and weather. What is put inside floats over the water.
+ */
+---
+<section class="coast" data-coast>
+  <canvas class="coast-canvas" aria-hidden="true"></canvas>
+  <div class="coast-body"><slot /></div>
+</section>
+<script>
+  import { initCoast } from '../scripts/coast';
+  const start = () => document.querySelectorAll<HTMLElement>('[data-coast]').forEach(initCoast);
+  const idle = () => ('requestIdleCallback' in window ? requestIdleCallback(start, { timeout: 1500 }) : setTimeout(start, 200));
+  if (document.readyState === 'complete') idle(); else addEventListener('load', idle, { once: true });
+</script>

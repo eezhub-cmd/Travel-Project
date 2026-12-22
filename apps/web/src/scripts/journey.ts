@@ -13,10 +13,8 @@
  * - reduced motion, Data Saver or no IntersectionObserver: the still banner stays, nothing loads
  *   (decided before the first paint by the inline script in Journey.astro).
  */
-import { createSpaceScene, type Sky, type SpaceScene } from './space-scene';
-
-/** The visitor's sky now, kept up to date by the scripts in Base.astro. */
-const currentSky = (): Sky => (window as Window & { GLTheme?: { sky: Sky | null } }).GLTheme?.sky ?? { height: 38, weather: null };
+import { createSpaceScene, type SpaceScene } from './space-scene';
+import { currentSky } from './sky';
 
 /** Scroll used by the landing, in screen heights. The story itself takes --screens screens (Journey.astro, global.css). */
 const LANDING = 0.5;
@@ -79,6 +77,8 @@ export function initJourney(root: HTMLElement): void {
       const footAtEnd = box.getBoundingClientRect().bottom - (r.top + (r.height - pin.offsetHeight));
       slide = Math.min(slide, Math.max(0, pin.offsetHeight - footAtEnd - BELOW_BOX));
     }
+    // the sea below (scripts/coast.ts) starts where the picture ends once it has slid up
+    if (root.dataset.slide !== slide.toFixed(0)) { root.dataset.slide = slide.toFixed(0); root.dispatchEvent(new Event('journey-slide')); }
     stage.style.transform = land > 0 ? `translate3d(0, ${(-slide * land).toFixed(1)}px, 0)` : '';
     if (bar) bar.style.transform = `scaleX(${story})`;
     // the picture shows through behind the glass search box, down to where the slid-up picture ends
