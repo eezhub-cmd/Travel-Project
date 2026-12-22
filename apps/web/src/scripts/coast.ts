@@ -49,10 +49,12 @@ function lookOf(s: Sky): number[] {
   });
   const sand = h > -0.833 ? mix(SAND.light, SAND.lightGrey, gloom) : mix(SAND.dusk, SAND.night, ramp(-4, -10, h));
   const low = 1 - ramp(6, 20, h);
-  const glint = mix([1, 0.97, 0.88], [1, 0.62, 0.32], low);
-  const shine = ramp(-3, 1, h) * (1 - gloom) * (0.3 + 0.35 * low);
+  // light on the water: the Sun by day, the Moon at night, as strong as the Moon is full
+  const moonlit = 1 - ramp(-10, -5, h);
+  const glint = mix(mix([1, 0.97, 0.88], [1, 0.62, 0.32], low), [0.72, 0.8, 1], moonlit);
+  const shine = (ramp(-3, 1, h) * (0.3 + 0.35 * low) + moonlit * 0.34 * s.moon.lit) * (1 - gloom);
   const wave = Math.min(1.5, 0.72 + 0.28 * air.wind) + 0.1 * air.storm;
-  return [...colours.flat(), ...sand, ...glint, shine, wave, air.rain, air.snow, air.fog, 0.05 * air.wind];
+  return [...colours.flat(), ...sand, ...glint, shine, wave, air.rain, air.snow, air.fog, 0.05 * air.wind, moonlit];
 }
 
 export function initCoast(root: HTMLElement): void {
@@ -110,6 +112,7 @@ export function initCoast(root: HTMLElement): void {
     gl.uniform1f(U('uWave'), look[22]);
     gl.uniform3f(U('uFall'), look[23], look[24], look[25]);
     gl.uniform1f(U('uSlant'), look[26]);
+    gl.uniform1f(U('uMoonlit'), look[27]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
 

@@ -62,7 +62,8 @@ const org = {
        localStorage, see the script at the end of the page), the main city of the visitor's time zone, or a rough guess
        from the time zone's offset and region. It also sets data-phase (dawn, day, dusk, night) and data-weather (from
        /api/weather, kept in localStorage) for the page's tints, and tells the home page's sky about both (gl:sky event).
-       For testing: ?theme=dawn|day|dusk|night and ?weather=clear|cloudy|overcast|fog|rain|snow|storm. -->
+       For testing: ?theme=dawn|day|dusk|night, ?weather=clear|cloudy|overcast|fog|rain|snow|storm and ?moon=0..1
+       (the Moon's phase, see scripts/sky.ts). -->
   <script is:inline>
     (function () {
       var R = Math.PI / 180, root = document.documentElement;

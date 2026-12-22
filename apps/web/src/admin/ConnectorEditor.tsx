@@ -255,9 +255,9 @@ function Versions({ id, user, onRolledBack }: { id: string; user: User; onRolled
 }
 
 export default function ConnectorEditor({ id, user, tab }: { id: string; user: User; tab?: string }) {
-  // 'new-hotels' opens the wizard on the hotel starter template (from Hotel APIs)
-  const isNew = id === 'new' || id === 'new-hotels';
-  const startCategory = id === 'new-hotels' ? 'hotels' : 'flights';
+  // 'new-hotels', 'new-tours' … open the wizard on that category (from Partner APIs and Hotel APIs)
+  const isNew = id === 'new' || id.startsWith('new-');
+  const startCategory = id.startsWith('new-') ? id.slice(4) : 'flights';
   const step: Step = (STEPS.find(([k]) => k === tab)?.[0] ?? 'basics') as Step;
   const go = (s: Step) => { location.hash = `#/connectors/${id}/${s}`; };
   const manager = can(user, 'manager');
@@ -279,7 +279,7 @@ export default function ConnectorEditor({ id, user, tab }: { id: string; user: U
   const reload = () => load.run(async () => {
     const m = meta || (await get('/meta'));
     setMeta(m);
-    if (isNew) { if (!def) setDefState(clone(startCategory === 'hotels' ? (m.blankHotels ?? { ...m.blank, category: 'hotels' }) : m.blank)); return; }
+    if (isNew) { if (!def) setDefState(clone(startCategory === 'hotels' ? m.blankHotels : { ...m.blank, category: m.categories.includes(startCategory) ? startCategory : 'flights' })); return; }
     const r = await get(`/connectors/${id}`);
     setConn(r.connector);
     setDefState(clone(r.connector.definition));
@@ -461,6 +461,7 @@ export default function ConnectorEditor({ id, user, tab }: { id: string; user: U
             <Field label="Deep link URL template" wide hint="Must contain {sub_id} so each click can be matched to commission. {deeplink} is the mapped deep-link field (a full URL or a path).">
               <Area rows={3} value={def.deeplink.template} onInput={(v) => touch((d) => { d.deeplink.template = v; })} />
             </Field>
+            <Toggle checked={!!def.deeplink.fixedLinks} disabled={disabled} onChange={(v) => touch((d) => { d.deeplink.fixedLinks = v; if (v) d.deeplink.template = '{deeplink}'; })} label="This partner's links must not be changed (no sub-ID; bookings show only in the partner's own reports)" />
             <VarChips vars={meta.deeplinkVariables} />
             <div class="grid g3">
               <Field label="Affiliate marker {marker}"><Text value={def.deeplink.marker} onInput={(v) => touch((d) => { d.deeplink.marker = v || undefined; })} mono /></Field>

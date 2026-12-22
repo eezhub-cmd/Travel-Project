@@ -102,6 +102,9 @@ export const DeeplinkSchema = z.object({
   params: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/), z.string().max(500)).default({}),
   /** hosts the final redirect may point to (defaults to the template's host) */
   allowedHosts: z.array(z.string().max(255)).max(20).default([]),
+  /** the partner forbids changing its links (they already carry the affiliate ID): the template must be exactly
+   *  {deeplink}, and no sub-ID is added, so bookings show in the partner's own reports only */
+  fixedLinks: z.boolean().default(false),
 });
 
 export const LimitsSchema = z.object({
@@ -219,7 +222,8 @@ export function checkDefinition(input: unknown, opts: { allowHttp?: boolean; all
   for (const e of validateTemplate(d.deeplink.template, { allowedVars: dlVars })) errors.push(`deeplink.template: ${e}`);
   if (!/^https:\/\//.test(d.deeplink.template) && !d.deeplink.template.startsWith('{deeplink')) errors.push('deeplink.template must start with https:// (or with {deeplink} when the provider returns absolute URLs)');
   if (d.deeplink.template.startsWith('{deeplink') && d.deeplink.allowedHosts.length === 0) errors.push('deeplink.allowedHosts is required when the provider supplies absolute URLs (open-redirect protection)');
-  if (!d.deeplink.template.includes('{sub_id') && !d.deeplink.template.includes('{click_id')) errors.push('deeplink.template should include {sub_id} so conversions can be matched to clicks');
+  if (d.deeplink.fixedLinks) { if (d.deeplink.template !== '{deeplink}') errors.push('deeplink.template must be exactly {deeplink} when the partner\'s links may not be changed'); }
+  else if (!d.deeplink.template.includes('{sub_id') && !d.deeplink.template.includes('{click_id')) errors.push('deeplink.template should include {sub_id} so conversions can be matched to clicks');
   return { ok: errors.length === 0, errors, definition: d };
 }
 

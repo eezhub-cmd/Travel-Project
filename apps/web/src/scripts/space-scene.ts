@@ -2,8 +2,8 @@
  * The home page's space scene: a close-up of the Earth as the visitor scrolls (driven by
  * scripts/journey.ts). The Sun rises over its edge, swings round to light Arabia, and the camera
  * dives down through the atmosphere and the clouds to the ground by the runway, looking up into a
- * sky that matches the visitor's own: the Sun as high as it is there now, and the same weather. Drawn live with WebGL2 by
- * one shader (space-shader.ts), so it stays sharp at every screen size and pixel density.
+ * sky that matches the visitor's own: the Sun as high as it is there now, the same weather, and at
+ * night the Moon in today's phase. Drawn live with WebGL2 by one shader (space-shader.ts), so it stays sharp at every screen size and pixel density.
  *
  * Keeping it fast:
  * - it draws when the scroll position changes, easing towards it, and otherwise about 30 times a
@@ -21,6 +21,7 @@ import { VERTEX, FRAGMENT } from './space-shader';
 import { airOf, type Air, type Sky } from './sky';
 
 type V3 = [number, number, number];
+type V4 = [number, number, number, number];
 type Keys = Array<[t: number, value: number]>;
 
 const DEG = Math.PI / 180;
@@ -69,6 +70,10 @@ const SUN_ANGLE_NIGHT: Keys = [[0.21, 20], [0.34, 62], [0.45, 100], [0.58, 112],
 const SUN_AROUND: Keys = [[0, 0], [0.15, -10], [0.3, -70], [0.45, -90], [0.74, -60]];
 /** Share of the night track that ends with the Sun this many degrees above the horizon. */
 const sunBlend = (height: number) => (38 - Math.min(60, Math.max(-48, height))) / 86;
+/** The Moon at the end of the dive: x as a share of half the screen; y from the top of the screen, as a share of its
+ *  height, once the picture has slid up behind the search box; radius in units of half the screen's shorter side.
+ *  Chosen for the picture (bigger than the real one, always up at night); its shape is the real phase of the day. */
+const MOON = { wide: { x: 0.56, y: 0.2, r: 0.1 }, tall: { x: 0.5, y: 0.23, r: 0.15 } };
 const EXPOSURE: Keys = [[0, 1.15], [0.27, 1], [1, 1]];
 
 /** Smooth curve through keyframes (Hermite, with Catmull-Rom tangents; flat at both ends). */
@@ -122,11 +127,21 @@ function rotY(a: number): Float32Array {
 interface Frame {
   earth: V3; earthRot: Float32Array; cloudShift: number;
   sun: V3; sunVis: number; sunScreen: V3;
-  starRot: Float32Array; exposure: number;
+  starRot: Float32Array; exposure: number; moonAt: V3;
+}
+
+/**
+ * How the Moon stands: its lit edge leans down towards the Sun, more so near the equator, and south of
+ * it the whole Moon is upside down. So a young Moon is lit on the right in London, on the left in Sydney.
+ */
+function moonOf(m: Sky['moon'] = { angle: 180, lit: 1, lat: 51.5 }): { lit: number; turn: V4 } {
+  const e = m.angle * DEG, lean = Math.min(75, Math.max(15, (90 - Math.abs(m.lat)) * 0.6)) * Math.sin(e);
+  const turn = (m.lat < 0 ? 180 + lean : -lean) * DEG;
+  return { lit: m.lit, turn: [Math.cos(turn), Math.sin(turn), Math.sin(e), -Math.cos(e)] };
 }
 
 /** Everything the shader needs for scroll position t on a screen of aspect ratio w/h. */
-function frameAt(t: number, aspect: number, spin = 0, night = 0): Frame {
+function frameAt(t: number, aspect: number, spin = 0, night = 0, slide = 0): Frame {
   const halfW = Math.max(aspect, 1), halfH = Math.max(1 / aspect, 1);
   const wide = smooth(0.8, 1.25, aspect);
   const mix = (a: Keys, b: Keys) => track(b, t) + (track(a, t) - track(b, t)) * wide;
@@ -163,8 +178,13 @@ function frameAt(t: number, aspect: number, spin = 0, night = 0): Frame {
     sunScreen = [px, py, 1 - smooth(-0.1, 0.4, off)];
   }
 
+  // the Moon stands still in the sky: it comes down into the picture as the camera tilts up
+  const m = (k: 'x' | 'y' | 'r') => MOON.tall[k] + (MOON.wide[k] - MOON.tall[k]) * wide;
+  const end = (k: Keys) => k[k.length - 1][1], topAtEnd = (end(TALL.top) + (end(WIDE.top) - end(TALL.top)) * wide) * halfH;
+  const moonAt: V3 = [m('x') * halfW, (1 - 2 * (m('y') + slide)) * halfH + top - topAtEnd, m('r')];
+
   return {
-    earth, earthRot, cloudShift: -0.012 * t - spin * 0.00004, sun, sunVis, sunScreen,
+    moonAt, earth, earthRot, cloudShift: -0.012 * t - spin * 0.00004, sun, sunVis, sunScreen,
     starRot: rotY(t * 14 * DEG), exposure: track(EXPOSURE, t),
   };
 }
@@ -182,13 +202,16 @@ export interface SpaceOptions {
   best?: boolean;
   /** The sky at the end of the dive (default: day, a few clouds). */
   sky?: Sky;
+  /** How far the picture slides up at the end, as a share of its height (places the Moon clear of the header). */
+  slide?: number;
 }
 
 export interface SpaceScene {
   /** Scroll position through the story, 0..1. The picture eases towards it. */
   setProgress(t: number, immediate?: boolean): void;
   setVisible(visible: boolean): void;
-  /** The Sun's height and the weather at the end of the dive; changes over a couple of seconds. */
+  setSlide(share: number): void;
+  /** The Sun's height, the Moon and the weather at the end of the dive; changes over a couple of seconds. */
   setSky(sky: Sky): void;
   /** Resolves when the sharpest maps chosen for this screen are in use. */
   sharp: Promise<void>;
@@ -207,7 +230,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     res: u('uRes'), halfMin: u('uHalfMin'), f: u('uF'), earth: u('uEarth'), earthRot: u('uEarthRot'), cloudShift: u('uCloudShift'), wind: u('uWind'),
     sun: u('uSun'), sunVis: u('uSunVis'), sunScreen: u('uSunScreen'),
     starRot: u('uStarRot'), exposure: u('uExposure'),
-    air: u('uAir'), low: u('uLow'), time: u('uTime'), flash: u('uFlash'), slant: u('uSlant'),
+    air: u('uAir'), low: u('uLow'), time: u('uTime'), flash: u('uFlash'), slant: u('uSlant'), moon: u('uMoon'), moonTurn: u('uMoonTurn'),
   };
   const units: Record<MapName, number> = { day: 0, night: 1, clouds: 2 };
   gl.uniform1i(u('uDay'), 0); gl.uniform1i(u('uNight'), 1); gl.uniform1i(u('uClouds'), 2);
@@ -247,11 +270,12 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
   let clock = 0;                         // seconds of rain or snow
   let night = sunBlend(opts.sky?.height ?? 38), nightTarget = night; // 0 the Sun 38° up, 1 deep night
   let air = airOf(opts.sky?.weather ?? null), airTarget = air;
+  let moon = moonOf(opts.sky?.moon);
   let flash = 0, nextFlash = 4;          // lightning: brightness now, seconds to the next
   const spinning = !opts.best;           // the stills show the opening exactly
   let quality = 1;                       // steps down if frames take too long
   const slow: number[] = [];
-  let aspect = 1;
+  let aspect = 1, slide = opts.slide ?? 0;
 
   const size = () => {
     const r = canvas.getBoundingClientRect();
@@ -267,7 +291,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
   const draw = () => {
     const w = canvas.width, h = canvas.height;
     gl.viewport(0, 0, w, h);
-    const fr = frameAt(shown, aspect, spin, night);
+    const fr = frameAt(shown, aspect, spin, night, slide);
     gl.uniform2f(U.res, w, h);
     gl.uniform1f(U.halfMin, Math.min(w, h) / 2);
     gl.uniform3fv(U.earth, fr.earth);
@@ -286,6 +310,8 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     gl.uniform1f(U.time, clock % 3600);
     gl.uniform1f(U.flash, flash * low);
     gl.uniform1f(U.slant, 0.05 * air.wind);
+    gl.uniform4f(U.moon, fr.moonAt[0], fr.moonAt[1], fr.moonAt[2], moon.lit);
+    gl.uniform4fv(U.moonTurn, moon.turn);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
 
@@ -387,8 +413,10 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
       kick();
     },
     setVisible(v) { visible = v; last = 0; if (v) { if (ready) draw(); kick(); } },
+    setSlide(share) { if (share !== slide) { slide = share; if (ready && visible) draw(); } },
     setSky(s) {
       nightTarget = sunBlend(s.height);
+      moon = moonOf(s.moon);
       const a = airOf(s.weather);
       if (JSON.stringify(a) !== JSON.stringify(airTarget)) airTarget = a;
       kick();

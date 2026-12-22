@@ -25,7 +25,7 @@ export default function Connectors({ user }: { user: User }) {
   return (
     <div>
       <header class="ph">
-        <h1>API connectors</h1>
+        <h1>All connectors</h1>
         {manager && (
           <div class="row">
             <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) importFile(f); (e.target as HTMLInputElement).value = ''; }} />
@@ -34,7 +34,7 @@ export default function Connectors({ user }: { user: User }) {
           </div>
         )}
       </header>
-      <p class="muted">Every enabled connector for a category is called in parallel on each search. Built-in adapters and connectors you create here share the same interface: search, normalize, deep link, health check.</p>
+      <p class="muted">Every enabled connector for a category is called in parallel on each search. Built-in adapters and connectors you create here share the same interface: search, normalize, deep link, health check. To add a known partner quickly, use <a href="#/partners">Partner APIs</a>.</p>
       <ErrorBox error={a.error} />
       {!list && <p class="muted">Loading…</p>}
       {list && list.length === 0 && <p class="card muted">No connectors yet.</p>}

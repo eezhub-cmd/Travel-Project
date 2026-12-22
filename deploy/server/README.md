@@ -112,8 +112,8 @@ Everything is done in the admin panel, with no code and no redeploy. Keys are st
 | --- | --- | --- |
 | Flights you sell and ticket yourself | **Booking suppliers → Duffel** | An access token starting `duffel_test_` books test flights only |
 | Card payments for those bookings | **Payments** (super admin) | Stripe **test** keys (`sk_test_…`). In Stripe → Developers → Webhooks, add `https://<your domain>/api/payments/stripe/webhook` with the 4 events listed on the Payments page |
-| Any flight, hotel, car, tour, insurance, eSIM or transfer API (REST, GraphQL, JSON or XML) | **API connectors → + New connector**, or **Hotel APIs** | Choose environment "sandbox" and the partner's sandbox address |
-| Aviasales (Travelpayouts) affiliate results | **API connectors → Aviasales** | Your marker and API token |
+| Any flight, hotel, car, tour, insurance, eSIM or transfer API (REST, GraphQL, JSON or XML) | **All connectors → + New connector**, or **Hotel APIs** | Choose environment "sandbox" and the partner's sandbox address |
+| Referral partners: Travelpayouts, LiteAPI, Viator, GetYourGuide | **Partner APIs → Connect** | Your key; LiteAPI and Viator have test keys or a test environment |
 
 For each new API, the wizard asks for the address, sign-in method, the search request, and which response fields are the price, airline or hotel, times and booking link. **Test request** shows the partner's raw answer next to GraceLink's reading of it before you switch it on. The main README has a full example ("Adding a new API from the admin panel").
 

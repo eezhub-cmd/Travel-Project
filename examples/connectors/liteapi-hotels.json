@@ -22,7 +22,7 @@
       "query": {},
       "headers": {},
       "bodyType": "json",
-      "body": "{\n  \"iataCode\": \"{destination}\",\n  \"checkin\": \"{check_in}\",\n  \"checkout\": \"{check_out}\",\n  \"occupancies\": {occupancies|raw},\n  \"currency\": \"{currency}\",\n  \"guestNationality\": \"{country|default:SA}\",\n  \"includeHotelData\": true,\n  \"limit\": 100,\n  \"maxRatesPerHotel\": 5,\n  \"timeout\": 8\n}",
+      "body": "{\n  \"iataCode\": \"{destination}\",\n  \"checkin\": \"{check_in}\",\n  \"checkout\": \"{check_out}\",\n  \"occupancies\": {occupancies|raw},\n  \"currency\": \"{currency}\",\n  \"guestNationality\": \"{country|default:GB}\",\n  \"includeHotelData\": true,\n  \"limit\": 100,\n  \"maxRatesPerHotel\": 5,\n  \"timeout\": 8\n}",
       "pagination": { "type": "none", "pageSize": 50, "maxPages": 1, "startPage": 1 },
       "polling": { "enabled": false }
     },

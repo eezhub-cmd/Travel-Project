@@ -5,6 +5,7 @@ import { ErrorBox, Field, Text, useAsync } from './ui';
 import Dashboard from './Dashboard';
 import Connectors from './Connectors';
 import HotelApis from './HotelApis';
+import Partners from './Partners';
 import ConnectorEditor from './ConnectorEditor';
 import Content from './Content';
 import OwnBooking from './OwnBooking';
@@ -79,7 +80,8 @@ const NAV: { group: string; items: NavItem[] }[] = [
   ] },
   { group: 'Search & partners', items: [
     { path: '/dashboard', label: 'Revenue & analytics', icon: 'analytics' },
-    { path: '/connectors', label: 'API connectors', icon: 'connectors' },
+    { path: '/partners', label: 'Partner APIs', icon: 'partners' },
+    { path: '/connectors', label: 'All connectors', icon: 'connectors' },
     { path: '/hotels', label: 'Hotel APIs', icon: 'hotels' },
     { path: '/own', label: 'GraceLink fares', icon: 'own' },
     { path: '/visa', label: 'Visa services', icon: 'visa' },
@@ -123,6 +125,7 @@ export default function App() {
     case 'payments': page = <Payments user={user} />; break;
     case 'suppliers': page = <Suppliers />; break;
     case 'connectors': page = id ? <ConnectorEditor key={id} id={id} user={user} tab={sub} /> : <Connectors user={user} />; break;
+    case 'partners': page = <Partners key={id || ''} user={user} open={id} />; break;
     case 'hotels': page = <HotelApis user={user} />; break;
     case 'visa': page = <VisaServices user={user} tab={id} />; break;
     case 'own': page = <OwnBooking user={user} tab={id} />; break;

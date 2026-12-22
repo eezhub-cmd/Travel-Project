@@ -26,7 +26,8 @@ uniform float uTide;      // breakers that have come in (their spacing is 1)
 uniform float uWave;      // breaker height, 1 in a breeze
 uniform vec3 uFall;       // rain, snow, fog
 uniform float uSlant;     // how much the wind leans the rain
-uniform vec4 uGlint;      // sunlight on the water: colour, strength
+uniform vec4 uGlint;      // sunlight or moonlight on the water: colour, strength
+uniform float uMoonlit;   // 1 when that light is the Moon's
 uniform vec3 uHaze, uSky, uDeep, uFace, uSand, uFoam;
 out vec4 outColor;
 
@@ -96,8 +97,8 @@ vec3 water(float u, float v, float px) {
   // white horses out at sea when it blows
   float horses = smoothstep(1.05, 1.5, uWave) * smoothstep(0.80, 0.9, noise(vec2(u * 22.0, sqrt(v) * 60.0 + uTime * 0.35))) * smoothstep(0.03, 0.12, v) * far;
   col = mix(col, uFoam, horses * 0.7);
-  // sunlight: a broken path of sparkles under the Sun, ahead and to the left
-  float path = exp(-pow((u + min(0.5, uSize.x * 0.22 / uSea)) / (0.1 + 0.45 * v), 2.0));
+  // a broken path of sparkles under the Sun, ahead and to the left, or under the Moon, to the right
+  float path = exp(-pow((u + min(0.5, uSize.x * 0.22 / uSea) * (1.0 - 2.0 * uMoonlit)) / (0.1 + 0.45 * v), 2.0));
   col += uGlint.rgb * uGlint.a * path * (smoothstep(0.08, 0.5, r) * 1.1 + 0.12);
 
   vec2 ground = vec2(x, z);

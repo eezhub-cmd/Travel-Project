@@ -1,11 +1,21 @@
-/** The visitor's sky now (Sun and weather), shared by the home page's space scene and its sea. Kept up to date by Base.astro. */
+import { moonAt, moonPhase } from '@gracelink/core/moon';
+
+/** The visitor's sky now (Sun, Moon and weather), shared by the home page's space scene and its sea. Kept up to date by Base.astro. */
 export interface Sky {
   /** the Sun's height above the horizon, degrees */
   height: number;
   /** null: not known, a few clouds */
   weather: { kind: string; clouds: number; intensity: number; wind: number } | null;
+  /** today's Moon: angle from the Sun in degrees (0 new, 180 full), lit share 0..1, and the visitor's latitude, which tilts it */
+  moon: { angle: number; lit: number; lat: number };
 }
-export const currentSky = (): Sky => (window as Window & { GLTheme?: { sky: Sky | null } }).GLTheme?.sky ?? { height: 38, weather: null };
+export function currentSky(): Sky {
+  const theme = (window as Window & { GLTheme?: { sky: Omit<Sky, 'moon'> | null; where(): [lat: number, lon: number] } }).GLTheme;
+  // for testing: ?moon=0..1, the share of the lunar month gone by (0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter)
+  const test = /[?&]moon=(0?\.\d+|[01])(?:&|$)/.exec(location.search);
+  const phase = test ? moonAt(Number(test[1]) * 360) : moonPhase(Date.now());
+  return { ...(theme?.sky ?? { height: 38, weather: null }), moon: { ...phase, lat: theme?.where()[0] ?? 51.5 } };
+}
 
 /** The weather as numbers the scenes can fade between (0..1; wind: 1 is a 4 m/s breeze). */
 export interface Air { clouds: number; rain: number; snow: number; fog: number; storm: number; wind: number }

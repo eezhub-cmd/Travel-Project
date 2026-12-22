@@ -4,7 +4,7 @@
  */
 import { readForecast } from '../src/weather';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createApp } from '../src/app';
 import { MemoryCache, type AppContext, type Env } from '../src/platform';
@@ -158,7 +158,7 @@ describe('admin security', () => {
     const created = await call('POST', '/api/admin/connectors', { kind: 'generic', definition: meta.json.blankHotels, note: 'created' });
     expect(created.status).toBe(201);
     expect(created.json.connector.category).toBe('hotels');
-    for (const f of ['liteapi-hotels.json', 'example-hotels-rest.json']) {
+    for (const f of readdirSync(join(import.meta.dirname, '../../../examples/connectors')).filter((n) => n.endsWith('.json') && !n.endsWith('.dev.json'))) {
       const file = JSON.parse(readFileSync(join(import.meta.dirname, '../../../examples/connectors', f), 'utf8'));
       const r = await call('POST', '/api/admin/connectors/import', file);
       expect(r.status, f).toBe(201);
@@ -166,6 +166,19 @@ describe('admin security', () => {
       await call('DELETE', `/api/admin/connectors/${r.json.connector.id}`);
     }
     await call('DELETE', `/api/admin/connectors/${created.json.connector.id}`);
+  });
+
+  it('tells the panel which keys are saved, masked and never in full', async () => {
+    const file = JSON.parse(readFileSync(join(import.meta.dirname, '../../../examples/connectors/viator-tours.json'), 'utf8'));
+    const { id } = (await call('POST', '/api/admin/connectors/import', file)).json.connector;
+    const of = async () => { const r = await call('GET', '/api/admin/connectors'); return { text: r.text, conn: r.json.connectors.find((x: any) => x.id === id) }; };
+    expect((await of()).conn.secrets).toEqual([]);
+    expect((await call('POST', `/api/admin/connectors/${id}/enabled`, { enabled: true })).status).toBe(400);
+    await call('PUT', `/api/admin/connectors/${id}/secrets/api_key`, { value: 'viator-very-secret-key-1234' });
+    const after = await of();
+    expect(after.conn.secrets.map((x: any) => x.name)).toEqual(['api_key']);
+    expect(after.text).not.toContain('viator-very-secret-key-1234');
+    await call('DELETE', `/api/admin/connectors/${id}`);
   });
 });
 
