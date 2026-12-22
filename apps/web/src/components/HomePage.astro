@@ -2,6 +2,7 @@
 import Base from '../layouts/Base.astro';
 import SearchForm from './SearchForm.astro';
 import Journey from './Journey.astro';
+import Coast from './Coast.astro';
 import { makeT, localePath, type Locale } from '../lib/i18n';
 import { getContent } from '../lib/build-data';
 
@@ -12,14 +13,17 @@ const t = makeT(locale, content.translations?.[locale] || {});
 const banner = (content.banners || []).find((b: any) => b.active !== false);
 const widgets = (content.widgets || []).filter((w: any) => w.active !== false && w.placement === 'home');
 ---
-<Base locale={locale} path="/">
+<Base locale={locale} path="/" shore>
   <Journey locale={locale} t={t} kicker={t('hero.kicker')} title={banner?.title?.[locale] || t('hero.title')} subtitle={banner?.subtitle?.[locale] || t('hero.subtitle')} />
   <!-- the rest of the page rises over the opening's last picture (see Journey.astro) -->
   <div class="journey-landing" data-header-until>
   <div class="container search-wrap" id="search">
     <SearchForm locale={locale} />
   </div>
+  </div>
 
+  <!-- the sea; the footer is its shore -->
+  <Coast>
   <section class="block container" data-visa-promo hidden>
     <a class="visa-promo" href={localePath(locale, '/visa/')}>
       <span><strong>{t('visa.title')}</strong><span>{t('visa.lead')}</span></span>
@@ -33,8 +37,7 @@ const widgets = (content.widgets || []).filter((w: any) => w.active !== false &&
       <div data-widget-src={w.scriptUrl}></div>
     </section>
   ))}
-
-  </div>
+  </Coast>
 
   <script>
     import { getJson } from '../scripts/common';

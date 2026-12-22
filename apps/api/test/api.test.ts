@@ -2,6 +2,7 @@
  * End-to-end API test on Node: real Hono app + SQLite, outbound HTTP served by a fake fetch.
  * Covers stage 2 (Travelpayouts search → redirect → postback) and stage 3/4 admin flows.
  */
+import { readForecast } from '../src/weather';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -93,6 +94,32 @@ describe('admin security', () => {
     expect(r.status).toBe(200);
     expect(r.headers.get('cache-control')).toContain('no-store');
     expect(await r.json()).toEqual({ lat: null, lon: null, timezone: null });
+  });
+
+  it('gives the weather near a place, cached, and null when the service fails', async () => {
+    const real = globalThis.fetch; const urls: string[] = []; let status = 200;
+    globalThis.fetch = (async (u: any) => {
+      urls.push(String(u));
+      return new Response(JSON.stringify({ properties: { timeseries: [
+        { time: new Date(Date.now() - 60_000).toISOString(), data: { instant: { details: { cloud_area_fraction: 100, wind_speed: 7 } }, next_1_hours: { summary: { symbol_code: 'heavyrain' } } } },
+        { time: new Date(Date.now() + 3600_000).toISOString(), data: { instant: { details: { cloud_area_fraction: 0, wind_speed: 1 } }, next_1_hours: { summary: { symbol_code: 'clearsky_day' } } } }] } }), { status });
+    }) as typeof fetch;
+    try {
+      const get = async (q: string) => { const r = await app.request('/api/weather?' + q); return { status: r.status, body: (await r.json()) as any }; };
+      expect((await get('lat=51.5&lon=-0.1')).body).toEqual({ weather: { kind: 'rain', intensity: 1, clouds: 1, wind: 7 } });
+      expect((await get('lat=51.6&lon=-0.2')).status).toBe(200); // the same half degree: from the cache
+      expect(urls).toEqual(['https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=51.5&lon=0']);
+      for (const bad of ['', 'lat=91&lon=0', 'lat=1&lon=', 'lat=1&lon=0%26x']) expect((await get(bad)).status).toBe(400);
+      status = 503;
+      expect((await get('lat=10&lon=10')).body).toEqual({ weather: null });
+      expect(urls).toHaveLength(2);
+    } finally { globalThis.fetch = real; }
+  });
+
+  it('reads thunder, snow, fog and plain skies', () => {
+    const at = (symbol: string, clouds: number) => readForecast({ properties: { timeseries: [{ time: '2026-01-01T00:00:00Z', data: { instant: { details: { cloud_area_fraction: clouds } }, next_1_hours: { summary: { symbol_code: symbol } } } }] } }, Date.parse('2026-01-01T00:30:00Z'))?.kind;
+    expect(['rainandthunder', 'lightsnowshowers_day', 'fog', 'clearsky_night', 'partlycloudy_day', 'cloudy'].map((s, i) => at(s, [90, 60, 100, 5, 50, 100][i]))).toEqual(['storm', 'snow', 'fog', 'clear', 'cloudy', 'overcast']);
+    expect(readForecast({}, 0)).toBeNull();
   });
 
   it('rejects setup twice, bad logins and missing CSRF', async () => {

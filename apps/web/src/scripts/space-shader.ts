@@ -30,6 +30,12 @@ uniform float uSunVis;    // how much of the Sun's disc is not hidden (0..1)
 uniform vec3 uSunScreen;  // Sun position on screen (x, y in shorter-side units) and how much it is on screen
 uniform mat3 uStarRot;
 uniform float uExposure;
+// the visitor's weather
+uniform vec4 uAir;        // clouds, rain, snow, fog (0..1)
+uniform float uLow;       // 1 once the camera is under the clouds
+uniform float uTime;      // seconds, for the rain and snow
+uniform float uFlash;     // lightning
+uniform float uSlant;     // how much the wind leans the rain
 
 uniform sampler2D uDay;    // sRGB colour
 uniform sampler2D uNight;  // city lights, red channel
@@ -119,6 +125,32 @@ vec3 stars(vec3 rd, float pixelAngle) {
 // how much daylight there is where the camera is: 1 with the Sun well up, 0 at night
 float daylight(vec3 up) { return smoothstep(-0.12, 0.2, dot(up, uSun)); }
 
+// how grey the sky is under a closed layer of clouds
+float gloom() { return smoothstep(0.65, 1.0, uAir.x) * uLow; }
+// how much the Sun is at the horizon: 1 around sunrise and sunset
+float lowSun(float sunUp) { return smoothstep(-0.17, -0.02, sunUp) * (1.0 - smoothstep(0.03, 0.26, sunUp)); }
+
+// streaks of rain: thin falling lines, each column at its own offset
+float rain(vec2 p, float scale, float speed, float seed) {
+  p.x += p.y * uSlant;
+  vec2 g = vec2(p.x * scale, p.y * scale * 0.11);
+  float column = floor(g.x);
+  g.y += uTime * speed + hash12(vec2(column, seed)) * 17.0;
+  float h = hash12(vec2(column, floor(g.y)) + seed);
+  vec2 f = fract(g);
+  float line = smoothstep(0.05, 0.0, abs(f.x - 0.2 - 0.6 * hash12(vec2(floor(g.y), column + seed))));
+  return line * smoothstep(0.0, 0.45, f.y) * smoothstep(0.62, 0.5, f.y) * step(h, 0.25 + 0.6 * uAir.y);
+}
+// snowflakes: soft dots that sway as they fall
+float snow(vec2 p, float scale, float speed, float seed) {
+  p.x += p.y * uSlant;
+  vec2 g = p * scale + vec2(sin(uTime * 0.7 + p.y * 3.0 + seed) * 0.25, uTime * speed);
+  vec2 cell = floor(g);
+  vec2 at = 0.25 + 0.5 * hash22(cell + seed);
+  float size = 0.06 + 0.1 * hash12(cell + seed * 1.7);
+  return smoothstep(size, size * 0.3, length(fract(g) - at)) * step(hash12(cell + seed * 2.3), 0.3 + 0.6 * uAir.z);
+}
+
 // the sky seen from inside the atmosphere: deep blue overhead, pale at the horizon, bright round the Sun;
 // at night a deep navy, with the city's glow low down
 vec3 skyFrom(vec3 rd, vec3 up, float alt) {
@@ -131,7 +163,12 @@ vec3 skyFrom(vec3 rd, vec3 up, float alt) {
   c = mix(c, c * vec3(1.0, 0.7, 0.5), (1.0 - smoothstep(0.0, 0.3, sunUp)) * exp(-e * 6.0)); // warmer when the Sun is low
   float day = smoothstep(-0.12, 0.2, sunUp);
   vec3 night = mix(NIGHT_HORIZON, NIGHT_ZENITH, 1.0 - exp(-e * 5.0)) + CITY_GLOW * exp(-e * 9.0) * smoothstep(0.004, 0.0004, alt);
-  return mix(night, c, day);
+  c = mix(night, c, day);
+  // sunrise and sunset: orange low down, rose higher up, strongest on the Sun's side
+  float side = 0.5 + 0.5 * dot(normalize(rd - up * dot(rd, up)), normalize(uSun - up * sunUp + vec3(1e-4)));
+  vec3 glow = mix(vec3(0.5, 0.2, 0.3), vec3(1.15, 0.45, 0.1), exp(-e * 2.6)) * mix(0.35, 1.0, smoothstep(-0.12, 0.05, sunUp));
+  c = mix(c, glow, lowSun(sunUp) * (0.5 + 0.45 * side) * exp(-e * 1.3) * uLow * (1.0 - gloom()));
+  return mix(c, mix(vec3(0.02, 0.023, 0.035), vec3(0.27, 0.31, 0.37), day), gloom() * 0.9);
 }
 
 vec3 sunGlow(vec3 rd, float sunVis) {
@@ -211,7 +248,7 @@ void main() {
       col = mix(col, skyFrom(rd, up, alt), inside);
       // at night the stars come out inside the atmosphere too, fading towards the horizon's haze
       float e = max(dot(rd, up) + sqrt(max(2.0 * alt, 0.0)), 0.0);
-      col += stars(rd, pixelAngle) * inside * (1.0 - daylight(up)) * 0.8 * smoothstep(0.0, 0.25, e);
+      col += stars(rd, pixelAngle) * inside * (1.0 - smoothstep(-0.2, -0.03, dot(up, uSun))) * 0.8 * smoothstep(0.0, 0.25, e);
     }
   }
 
@@ -229,7 +266,9 @@ void main() {
       vec2 q = vec2(dot(nc, right), dot(nc, cross(right, up)));
       float w = 0.06 + tC * 2.5;                                     // softer far away, where it would shimmer
       float puff = fbm((q + uWind) * 900.0) * 0.75 + fbm((q + uWind * 1.7) * 4000.0 + 7.0) * 0.25 * (1.0 - smoothstep(0.0, 0.02, tC));
-      float cov = smoothstep(0.47 - w, 0.6 + w * 0.5, puff);
+      // more of the sky is covered as the clouds grow: 0.5 is a few clouds, 1 a closed layer
+      float edge = uAir.x < 0.5 ? mix(0.76, 0.47, uAir.x * 2.0) : mix(0.47, 0.1, uAir.x * 2.0 - 1.0);
+      float cov = smoothstep(edge - w, edge + 0.13 + w * 0.5, puff);
       float lit = smoothstep(-0.05, 0.3, dot(nc, uSun));
       float thick = smoothstep(0.5, 0.85, puff);
       vec3 cloudCol, nightCol;
@@ -241,7 +280,11 @@ void main() {
                  + SUN_COLOR * pow(max(dot(rd, uSun), 0.0), 8.0) * (1.0 - thick) * 0.6; // bright edges towards the Sun
         nightCol = mix(CITY_GLOW * 0.6 + vec3(0.03, 0.04, 0.08), vec3(0.018, 0.024, 0.05), thick); // warm undersides, lit by the city
       }
-      cloudCol = mix(nightCol, cloudCol, daylight(up));
+      cloudCol = mix(cloudCol, cloudCol * vec3(1.15, 0.62, 0.45), lowSun(dot(up, uSun)) * 0.8 * (1.0 - gloom()));
+      // a closed layer is grey all over, darker when it rains, with softer and heavier patches
+      cloudCol = mix(cloudCol, vec3(0.4, 0.44, 0.51) * (1.4 - 1.25 * puff) * (1.0 - 0.45 * max(uAir.y, uAir.z * 0.3)), gloom());
+      cloudCol = mix(nightCol * (1.0 - 0.3 * gloom()), cloudCol, daylight(up));
+      cloudCol += vec3(0.55, 0.62, 0.8) * uFlash * smoothstep(0.25, 0.8, puff);
       cloudCol = mix(cloudCol, skyFrom(rd, up, alt), (1.0 - exp(-tC * 30.0)) * 0.85);
       col = mix(col, cloudCol, cov * inside);
     }
@@ -268,7 +311,7 @@ void main() {
   }
 
   // the Sun: its disc only where the Earth is not in front, its glare over everything
-  if (tE < 0.0) col += sunGlow(rd, uSunVis) * mix(1.0, 0.35, inside);
+  if (tE < 0.0) col += sunGlow(rd, uSunVis) * mix(1.0, 0.35, inside) * (1.0 - gloom()) * (1.0 - uAir.w);
   else {
     float ang = acos(clamp(dot(rd, uSun), -1.0, 1.0));
     col += SUN_COLOR * (exp(-ang * 55.0) * 1.6 + exp(-ang * 11.0) * 0.3) * uSunVis * (1.0 - inside);
@@ -285,6 +328,13 @@ void main() {
       col += tint * smoothstep(rad, rad * 0.55, d) * 0.035 * uSunScreen.z * uSunVis;
     }
   }
+
+  // fog, rain and snow in front of everything
+  float light = mix(0.12, 1.0, daylight(up));
+  col = mix(col, vec3(0.36, 0.39, 0.43) * light * light, uAir.w * (0.72 + 0.2 * fbm(p * 1.4 + uTime * 0.03)));
+  if (uAir.y > 0.0) col += vec3(0.62, 0.7, 0.82) * light * (rain(p, 16.0, 4.5, 3.0) * 0.4 + rain(p, 30.0, 6.0, 11.0) * 0.22) * min(1.0, uAir.y * 2.5);
+  if (uAir.z > 0.0) col = mix(col, vec3(0.95, 0.97, 1.0) * max(light, 0.35), min(1.0, snow(p, 5.0, 0.55, 2.0) + snow(p, 9.0, 0.75, 5.0) * 0.8 + snow(p, 16.0, 0.95, 9.0) * 0.55) * 0.85 * min(1.0, uAir.z * 2.5));
+  col += vec3(0.16, 0.19, 0.27) * uFlash;
 
   col = aces(col * uExposure);
   col = pow(col, vec3(1.0 / 2.2));

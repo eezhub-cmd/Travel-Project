@@ -12,9 +12,11 @@ interface Props {
   path: string;
   solidHeader?: boolean;
   noindex?: boolean;
+  /** the footer is the shore of the sea above it (home page, components/Coast.astro) */
+  shore?: boolean;
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
 }
-const { locale, title, description, path, solidHeader = false, noindex = false, jsonLd } = Astro.props;
+const { locale, title, description, path, solidHeader = false, noindex = false, shore = false, jsonLd } = Astro.props;
 const content = await getContent();
 const overrides = content.translations?.[locale] || {};
 const t = makeT(locale, overrides);
@@ -58,7 +60,9 @@ const org = {
   <!-- Day or night theme, from whether the Sun is up where the visitor is. Runs before the first paint, so the page never
        flashes the wrong colours. The location is, in order: the one Cloudflare gave on an earlier visit (kept a week in
        localStorage, see the script at the end of the page), the main city of the visitor's time zone, or a rough guess
-       from the time zone's offset and region. ?theme=day or ?theme=night forces one (for testing). -->
+       from the time zone's offset and region. It also sets data-phase (dawn, day, dusk, night) and data-weather (from
+       /api/weather, kept in localStorage) for the page's tints, and tells the home page's sky about both (gl:sky event).
+       For testing: ?theme=dawn|day|dusk|night and ?weather=clear|cloudy|overcast|fog|rain|snow|storm. -->
   <script is:inline>
     (function () {
       var R = Math.PI / 180, root = document.documentElement;
@@ -101,24 +105,38 @@ const org = {
         var ha = ((280.46061837 + 360.98564736629 * d + lon) * R) - ra;
         return Math.asin(Math.sin(lat * R) * Math.sin(dec) + Math.cos(lat * R) * Math.cos(dec) * Math.cos(ha)) / R;
       }
-      function pick() {
-        var f = /[?&]theme=(day|night)/.exec(location.search);
-        if (f) return f[1] === 'night' ? 'dark' : 'light';
-        var p = where();
-        return sunHeight(p[0], p[1], Date.now()) > -0.833 ? 'light' : 'dark'; // -0.833°: the Sun's top edge on the horizon
+      // examples for ?weather= : how much of the sky is covered, rain or snow strength, wind (m/s)
+      var W = { clear: [0, 0, 2], cloudy: [.5, 0, 4], overcast: [1, 0, 4], fog: [.9, 0, 1], rain: [1, .65, 6], snow: [1, .65, 3], storm: [1, 1, 12] };
+      function weather() {
+        var f = /[?&]weather=(\w+)/.exec(location.search);
+        if (f && W.hasOwnProperty(f[1])) { var a = W[f[1]]; return { kind: f[1], clouds: a[0], intensity: a[1], wind: a[2] }; }
+        // the last known weather, for up to two hours
+        try { var w = JSON.parse(localStorage.getItem('gl-wx') || 'null'); if (w && Date.now() - w.at < 72e5 && w.weather && W.hasOwnProperty(w.weather.kind)) return w.weather; } catch (e) {}
+        return null;
+      }
+      // the Sun's height now, and whether it is on its way up
+      function sun() {
+        var f = /[?&]theme=(dawn|day|dusk|night)/.exec(location.search);
+        if (f) return { height: { dawn: 2, day: 38, dusk: -1.5, night: -48 }[f[1]], rising: f[1] === 'dawn' };
+        var p = where(), t = Date.now(), h = sunHeight(p[0], p[1], t);
+        return { height: h, rising: sunHeight(p[0], p[1], t + 3e5) > h };
       }
       function apply() {
-        var th = pick(), was = root.dataset.theme;
-        if (th === was) return;
-        root.dataset.theme = th;
+        var s = sun(), w = weather(), was = root.dataset.theme;
+        var th = s.height > -0.833 ? 'light' : 'dark'; // -0.833°: the Sun's top edge on the horizon
+        var ph = s.height < -6 ? 'night' : s.height > 6 ? 'day' : s.rising ? 'dawn' : 'dusk', k = w ? w.kind : '';
+        T.sky = { height: s.height, weather: w };
+        if (was) dispatchEvent(new Event('gl:sky'));
+        if (th === was && ph === root.dataset.phase && k === (root.dataset.weather || '')) return;
+        root.dataset.theme = th; root.dataset.phase = ph;
+        if (k) root.dataset.weather = k; else delete root.dataset.weather;
         var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', th === 'dark' ? '#080d1f' : '#0e1735');
         if (!was) return;
         // fade the colours only while the theme turns, so ordinary clicks (tabs, chips) stay instant
         root.classList.add('theme-fade');
         clearTimeout(apply.t); apply.t = setTimeout(function () { root.classList.remove('theme-fade'); }, 1000);
-        dispatchEvent(new Event('gl:theme'));
       }
-      window.GLTheme = { apply: apply, sunHeight: sunHeight };
+      var T = window.GLTheme = { apply: apply, where: where, sky: null };
       apply();
     })();
   </script>
@@ -152,25 +170,25 @@ const org = {
   <main id="main">
     <slot />
   </main>
-  <footer class="site-footer" id="contact">
+  <footer class:list={['site-footer', { shore }]} id="contact">
     <div class="container">
       <div class="cols">
-        <div>
-          <p class="footer-logo"><Fragment set:html={logoMarkSvg('gold', 'glm-foot')} /><img src="/brand/wordmark-gold-tag.webp" width="480" height="124" alt={contacts.brand} loading="lazy" decoding="async" /></p>
-          <p>{t('hero.subtitle')}</p>
-          <p><a href={localePath(locale, '/visa/')}>{t('nav.visa')} →</a></p>
+        <div class="foot-brand">
+          <p class="footer-logo on-dark"><Fragment set:html={logoMarkSvg('gold', 'glm-foot')} /><img src="/brand/wordmark-gold-tag.webp" width="480" height="124" alt={contacts.brand} loading="lazy" decoding="async" /></p>
+          {shore && <p class="footer-logo on-light"><Fragment set:html={logoMarkSvg('blue', 'glm-shore')} /><img src="/brand/wordmark-blue-tag.webp" width="480" height="123" alt={contacts.brand} loading="lazy" decoding="async" /></p>}
+          <a href={localePath(locale, '/visa/')}>{t('nav.visa')} →</a>
         </div>
         {contacts.offices.map((o: any) => (
-          <div>
+          <div class="office">
             <h3>{o.name[locale]}</h3>
-            <p style="margin:.1rem 0 .5rem;opacity:.8">{o.company}</p>
+            <p class="company">{o.company}</p>
             <ul>{o.phones.map((p: string) => <li><a class="phone" href={`tel:${p.replace(/[^+\d]/g, '')}`}>{p}</a></li>)}</ul>
             {o.email && <p><a href={`mailto:${o.email}`}>{o.email}</a></p>}
             {o.address && <p>{o.address}</p>}
           </div>
         ))}
       </div>
-      <p class="disclosure">{t('footer.disclosure')}<br />© {year} {contacts.brand}. {t('footer.rights')}<br /><a href="https://www.solarsystemscope.com/textures/" rel="noopener">{t('footer.imagery')}</a></p>
+      <p class="disclosure">{t('footer.disclosure')} © {year} {contacts.brand}. {t('footer.rights')} <a href="https://www.solarsystemscope.com/textures/" rel="noopener">{t('footer.imagery')}</a> <a href="https://api.met.no/doc/License" rel="noopener">{t('footer.weather')}</a></p>
     </div>
   </footer>
   {contacts.whatsapp && (
@@ -194,11 +212,27 @@ const org = {
         fetch(apiBase + '/geo', { credentials: 'omit' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
           if (!j || typeof j.lat !== 'number' || typeof j.lon !== 'number') return;
           try { localStorage.setItem('gl-geo', JSON.stringify({ lat: j.lat, lon: j.lon, at: Date.now() })); } catch (e) {}
+          T.apply(); weather(true);
+        }).catch(function () {});
+      }
+      // the weather there, asked again every half hour while the page is being looked at (and at once if the place changes)
+      var asked = 0;
+      function weather(moved) {
+        if (document.hidden || (!moved && Date.now() - asked < 3e5)) return;
+        var p = T.where(), lat = (+p[0]).toFixed(1), lon = (+p[1]).toFixed(1), at = lat + ',' + lon, w = null;
+        try { w = JSON.parse(localStorage.getItem('gl-wx') || 'null'); } catch (e) {}
+        if (w && w.place === at && Date.now() - w.at < 18e5) return;
+        asked = Date.now();
+        fetch(apiBase + '/weather?lat=' + lat + '&lon=' + lon, { credentials: 'omit' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+          if (!j || !j.weather) return;
+          var q = T.where(); if ((+q[0]).toFixed(1) + ',' + (+q[1]).toFixed(1) !== at) return; // the place changed meanwhile
+          try { localStorage.setItem('gl-wx', JSON.stringify({ place: at, at: Date.now(), weather: j.weather })); } catch (e) {}
           T.apply();
         }).catch(function () {});
       }
-      setInterval(T.apply, 60000);
-      document.addEventListener('visibilitychange', function () { if (!document.hidden) T.apply(); });
+      weather();
+      setInterval(function () { T.apply(); weather(); }, 60000);
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) { T.apply(); weather(); } });
     })();
   </script>
   <!-- The header stays at the top of the screen. Over the home page opening it is see-through; once the content after the
