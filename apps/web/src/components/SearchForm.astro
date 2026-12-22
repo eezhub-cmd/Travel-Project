@@ -11,6 +11,8 @@ const t = makeT(locale, content.translations?.[locale] || {});
 const action = localePath(locale, '/search/');
 /** always on the search box; other categories appear once one of their connectors is switched on */
 const ALWAYS = ['flights', 'hotels', 'cars', 'tours'];
+const adults = (n: number) => locale === 'ar' ? (n === 1 ? 'بالغ واحد' : n === 2 ? 'بالغان' : `${n} بالغين`) : `${n} ${n === 1 ? 'Adult' : 'Adults'}`;
+const rooms = (n: number) => locale === 'ar' ? (n === 1 ? 'غرفة واحدة' : n === 2 ? 'غرفتان' : `${n} غرف`) : `${n} ${n === 1 ? 'Room' : 'Rooms'}`;
 ---
 <form class="search-card" data-search-form action={action} method="get" novalidate data-compact={compact ? '1' : undefined}>
   <div class="tab-row">
@@ -106,13 +108,13 @@ const ALWAYS = ['flights', 'hotels', 'cars', 'tours'];
       <div class="field" data-guests>
         <label for="s-guests">{t('form.adults')} · {t('form.rooms')}</label>
         <select id="s-guests" name="guests">
-          {[1, 2, 3, 4, 5, 6].map((a) => [1, 2, 3].map((r) => r <= a && <option value={`${a}:${r}`} selected={a === 2 && r === 1}>{a} {t('form.adults')} · {r} {t('form.rooms')}</option>))}
+          {[1, 2, 3, 4, 5, 6].map((a) => [1, 2, 3].map((r) => r <= a && <option value={`${a}:${r}`} selected={a === 2 && r === 1}>{adults(a)} · {rooms(r)}</option>))}
         </select>
       </div>
       <div class="field" data-tour-pax hidden>
         <label for="s-pax">{t('form.travellers')}</label>
         <select id="s-pax" name="pax">
-          {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => <option value={n} selected={n === 2}>{n} {t('form.adults')}</option>)}
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => <option value={n} selected={n === 2}>{adults(n)}</option>)}
         </select>
       </div>
       <button class="btn btn-gold search-btn" type="submit">{t('form.search')}</button>

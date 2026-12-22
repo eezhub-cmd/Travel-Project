@@ -115,6 +115,12 @@ button, input, select { font: inherit; color: inherit; }
 .nav select { border: 1px solid rgba(255,255,255,.35); padding: .35rem .5rem; }
 .nav select option { color: var(--ink); }
 @media (min-width: 760px) { .nav .hide-sm { display: inline-block; } }
+@media (max-width: 389px) { /* small phones: the logo, the currency and the language side by side */
+  .site-header .bar { gap: .4rem; }
+  .brand .glm { width: 50px; }
+  .brand-word { width: 112px; }
+  .nav { gap: 0; }
+  .nav a { padding-inline: .4rem; } }
 
 /* ---------- page kicker (route and destination pages) ---------- */
 .kicker { text-transform: uppercase; letter-spacing: .28em; font-size: .72rem; color: var(--amber); margin: 0 0 1rem; }
@@ -153,25 +159,19 @@ button, input, select { font: inherit; color: inherit; }
 .trip-types { display: flex; gap: .35rem; flex-wrap: wrap; margin-bottom: .5rem; }
 .chip { border-radius: 999px; padding: .22rem .7rem; font-size: .84rem; cursor: pointer; }
 .fields { display: grid; gap: .4rem; grid-template-columns: 1fr; }
-/* phones: the two dates share a row, so the box is short enough to stay whole on the screen */
-@media (max-width: 759px) {
-  .search-card .fields:is(.flights, .hotels, .apply) { grid-template-columns: 1fr 1fr; }
-  .search-card .fields:is(.flights, .hotels, .apply) > :not(.half) { grid-column: 1 / -1; }
-  .search-card .fields > .half:has(+ [hidden]) { grid-column: 1 / -1; }
-  .search-card .od { gap: .4rem; }
-  .search-card .field input[type="date"] { font-size: .88rem; }
-}
 .field { position: relative; background: var(--pane, var(--pane-solid)); border: 1px solid var(--pane-edge); border-radius: 10px; padding: .3rem .7rem .32rem; min-width: 0;
   -webkit-backdrop-filter: blur(12px) saturate(1.3); backdrop-filter: blur(12px) saturate(1.3);
   box-shadow: var(--pane-shadow); }
 .field:focus-within { background: var(--field-focus); border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring); }
+/* every field is a layer of its own (its blurred glass): the one in use comes to the front, or its list would open behind the fields below it */
+.field:focus-within, .field:has(> .ac-list:not([hidden])), .field:has(> .popover:not([hidden])) { z-index: 6; }
 .field label, .field .lbl { display: block; font-size: .68rem; font-weight: 700; color: var(--field-label); text-transform: uppercase; letter-spacing: .06em; }
 [dir="rtl"] .field label, [dir="rtl"] .field .lbl { letter-spacing: 0; }
 .field input, .field select, .field .val { width: 100%; border: 0; outline: 0; background: transparent; color: var(--ink); padding: .1rem 0 0; font-size: .95rem; font-weight: 600; min-height: 1.4rem; }
 .field input::placeholder { color: var(--placeholder); opacity: 1; }
 .field .val { text-align: start; cursor: pointer; }
 .od { display: grid; grid-template-columns: 1fr; gap: .5rem; position: relative; }
-.swap { position: absolute; inset-inline-end: 12px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; cursor: pointer; z-index: 2; display: grid; place-items: center; }
+.swap { position: absolute; inset-inline-end: 12px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; cursor: pointer; z-index: 7; display: grid; place-items: center; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; border: 0; border-radius: 12px; padding: .9rem 1.4rem; font-weight: 700; cursor: pointer; text-decoration: none; }
 .btn-gold { background: linear-gradient(180deg, var(--gold), var(--gold-strong)); color: var(--night); box-shadow: 0 8px 20px -10px rgba(200,150,63,.9); }
 .btn-gold:hover { filter: brightness(1.05); }
@@ -200,6 +200,51 @@ button, input, select { font: inherit; color: inherit; }
   .search-btn { width: auto; min-width: 130px; }
   .legs .leg { grid-template-columns: 2fr 1fr auto; align-items: center; }
 }
+
+/* phones: two fields to a row, so the box is small and stays whole on the screen */
+@media (max-width: 759px) {
+  .search-card { --gap: .4rem; padding: .65rem; }
+  .search-card .tabs button { padding: .3rem .7rem; font-size: .86rem; }
+  .search-card :is(.tab-row, .trip-types) { margin-bottom: .4rem; }
+  .search-card .fields { gap: var(--gap); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .search-card .fields > :is(.od, .search-btn) { grid-column: 1 / -1; }
+  .search-card .od { gap: var(--gap); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* flights: the travellers and the search button share the last row; one way has no return date, so travellers move up to the departure */
+  .search-card .flights:not(:has(> [data-return][hidden])) > .search-btn { grid-column: auto; }
+  /* hotels, cars, tours: the place with the guests, then the two dates; cars have no guests, so the place takes the row */
+  .search-card .hotels > [data-ac], .search-card .hotels > :is([data-guests], [data-tour-pax]) { order: -1; }
+  .search-card .hotels:has(> [data-guests][hidden]):has(> [data-tour-pax][hidden]) > [data-ac] { grid-column: 1 / -1; }
+  .search-card .legs .leg { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: center; }
+  .search-card .legs .od { grid-column: 1 / -1; }
+  .search-card .field { padding-inline: .6rem; }
+  .search-card .field :is(input, select, .val) { font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .search-card .field label, .search-card .field .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .search-card [data-guests] select { -webkit-appearance: none; appearance: none; font-size: .84rem; }
+  .search-card .field select { padding-inline: 0; }
+  .search-card .chip { padding-inline: .6rem; font-size: .8rem; }
+  .search-card [data-flex-row] { flex-wrap: nowrap; }
+  .search-card [data-flex-row] .check { font-size: .82rem; white-space: nowrap; }
+  .search-card [data-flex-row] .powered { font-size: .72rem; white-space: nowrap; }
+  .search-btn { min-height: 44px; }
+  /* the swap button sits between From and To, which leave it room */
+  .search-card .swap { width: 26px; height: 26px; font-size: .8rem; inset-inline: calc(50% - 13px) auto; }
+  .search-card .swap::after { content: ""; position: absolute; inset: -9px -5px; }
+  .search-card .od:has(> .swap) > .field:first-child { padding-inline-end: 1rem; }
+  .search-card .od:has(> .swap) > .field:last-child { padding-inline-start: 1rem; }
+  /* lists and the travellers panel open across both columns, from whichever side their field is on */
+  .search-card .field > .ac-list, .search-card .field > .popover { inset-inline: -1px auto; width: calc(200% + var(--gap) + 4px); }
+  .search-card .field:last-child > .ac-list, .search-card .apply > .field:nth-child(2) > .ac-list,
+  .search-card .flights:has(> [data-return][hidden]) > .field > .popover { inset-inline: auto -1px; }
+  .search-card .hotels:has(> [data-guests][hidden]):has(> [data-tour-pax][hidden]) > .field > .ac-list { width: calc(100% + 2px); }
+}
+@media (max-width: 389px) {
+  .search-card .tabs button { padding-inline: .55rem; font-size: .82rem; gap: .3rem; }
+  .search-card .field label, .search-card .field .lbl { font-size: .62rem; letter-spacing: .03em; }
+  .search-card [data-flex-row] { gap: .4rem; }
+  .search-card [data-flex-row] .check { font-size: .76rem; }
+  .search-card [data-flex-row] .powered { font-size: .66rem; }
+}
+@media (max-width: 345px) { .search-card [data-flex-row] { flex-wrap: wrap; gap: .1rem .5rem; } }
 
 /* the Visa and General services panels: small glass cards that open a service */
 .svc-grid { display: grid; gap: .4rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -344,7 +389,7 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 
 /* ---------- home: the sea (components/Coast.astro) ---------- */
 /* its height is set by scripts/coast.ts, so that the page ends with the whole search box on the screen */
-.coast { position: relative; z-index: 1; min-height: clamp(96px, 100vh - 420px, 640px); background: linear-gradient(180deg, var(--paper), #cfd6da 14%, #22494a 15%, #38796a 80%, #c6ab8b 90%); }
+.coast { position: relative; z-index: 1; min-height: clamp(40px, 100vh - 420px, 640px); background: linear-gradient(180deg, var(--paper), #cfd6da 14%, #22494a 15%, #38796a 80%, #c6ab8b 90%); }
 [data-theme="dark"] .coast { background: linear-gradient(180deg, var(--paper), #40384a 14%, #0a1322 15%, #17323d 80%, #1f1c29 90%); }
 .coast-canvas { position: absolute; inset-inline: 0; top: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .6s; pointer-events: none; }
 .coast-on .coast-canvas { opacity: 1; }

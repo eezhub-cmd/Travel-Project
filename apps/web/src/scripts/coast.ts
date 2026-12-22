@@ -18,7 +18,7 @@ const MAX_PIXELS = 8_300_000;     // about a 4K screen
 const MIN_PIXELS = 350_000;
 const FAST = 9, SLOW = 24;        // ms the graphics chip may take before the picture gets sharper, or coarser
 const HAZE = 150;                 // px over which the sky picture turns into haze
-const MIN_SEA = 96, MAX_SEA = 640; // px between the search box and the footer
+const MIN_SEA = 40, MAX_SEA = 640; // px between the search box and the footer
 const BEACH = 104;                // px of beach between the shoreline and the footer
 const BEHIND = 0.42;              // the horizon lies behind the search box, this share of its height from the top
 const BREAKERS = 0.12;            // breakers coming in per second
