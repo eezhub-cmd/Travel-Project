@@ -2,7 +2,8 @@
 import Base from '../layouts/Base.astro';
 import SearchForm from './SearchForm.astro';
 import Journey from './Journey.astro';
-import { makeT, localePath, type Locale } from '../lib/i18n';
+import Coast from './Coast.astro';
+import { makeT, type Locale } from '../lib/i18n';
 import { getContent } from '../lib/build-data';
 
 interface Props { locale: Locale }
@@ -12,34 +13,26 @@ const t = makeT(locale, content.translations?.[locale] || {});
 const banner = (content.banners || []).find((b: any) => b.active !== false);
 const widgets = (content.widgets || []).filter((w: any) => w.active !== false && w.placement === 'home');
 ---
-<Base locale={locale} path="/">
+<Base locale={locale} path="/" shore>
   <Journey locale={locale} t={t} kicker={t('hero.kicker')} title={banner?.title?.[locale] || t('hero.title')} subtitle={banner?.subtitle?.[locale] || t('hero.subtitle')} />
   <!-- the rest of the page rises over the opening's last picture (see Journey.astro) -->
   <div class="journey-landing" data-header-until>
   <div class="container search-wrap" id="search">
     <SearchForm locale={locale} />
   </div>
+  </div>
 
-  <section class="block container" data-visa-promo hidden>
-    <a class="visa-promo" href={localePath(locale, '/visa/')}>
-      <span><strong>{t('visa.title')}</strong><span>{t('visa.lead')}</span></span>
-      <span class="btn btn-gold">{t('nav.visa')} →</span>
-    </a>
-  </section>
-
+  <!-- the sea; the footer is its shore -->
+  <Coast>
   {widgets.map((w: any) => (
     <section class="block container">
       {w.title && <div class="section-head"><h2>{w.title}</h2></div>}
       <div data-widget-src={w.scriptUrl}></div>
     </section>
   ))}
-
-  </div>
+  </Coast>
 
   <script>
-    import { getJson } from '../scripts/common';
-    // show the visa services block only when the team has switched it on
-    getJson<{ enabled: boolean }>('/visa').then((v) => { if (v.enabled) document.querySelector<HTMLElement>('[data-visa-promo]')!.hidden = false; }).catch(() => {});
     // Lazy-load partner widgets (allow-listed Travelpayouts hosts only) when they scroll into view
     const allowed = /^https:\/\/(tp\.media|tpwgt\.com|tpembd\.com|tpemd\.com|www\.travelpayouts\.com)\//;
     const io = new IntersectionObserver((entries) => entries.forEach((e) => {

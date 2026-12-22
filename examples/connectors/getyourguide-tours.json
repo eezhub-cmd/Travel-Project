@@ -1,0 +1,110 @@
+{
+  "format": "gracelink-connector",
+  "formatVersion": 1,
+  "kind": "generic",
+  "builtin": null,
+  "definition": {
+    "schemaVersion": 1,
+    "name": "GetYourGuide tours",
+    "description": "GetYourGuide Partner API. Request and fields from code.getyourguide.com/partner-api-spec (GET /1/tours). The links it returns already carry your partner ID. To confirm with GetYourGuide: which picture format ID to use (photos stay off until then) and whether a per-click sub-ID may be added to its links.",
+    "category": "tours",
+    "protocol": "rest",
+    "environment": "live",
+    "baseUrls": {
+      "sandbox": "https://api.gygtest.net",
+      "live": "https://api.getyourguide.com"
+    },
+    "secrets": [
+      "access_token"
+    ],
+    "auth": [
+      {
+        "type": "api_key",
+        "in": "header",
+        "name": "X-ACCESS-TOKEN",
+        "secret": "access_token"
+      }
+    ],
+    "headers": {
+      "Accept": "application/json"
+    },
+    "search": {
+      "method": "GET",
+      "path": "/1/tours",
+      "query": {
+        "q": "{location}",
+        "cnt_language": "{locale}",
+        "currency": "{currency}",
+        "date[]": "{check_in|date:YYYY-MM-DDT00:00:00}",
+        "limit": "50"
+      },
+      "headers": {},
+      "bodyType": "none",
+      "pagination": {
+        "type": "none"
+      },
+      "polling": {
+        "enabled": false
+      }
+    },
+    "mapping": {
+      "format": "json",
+      "itemsPath": "$.data.tours[*]",
+      "fields": {
+        "provider_offer_id": {
+          "path": "tour_id"
+        },
+        "title": {
+          "path": "title"
+        },
+        "price": {
+          "path": "price.values.amount"
+        },
+        "rating": {
+          "path": "overall_rating",
+          "transforms": [
+            "scale_5_to_10"
+          ]
+        },
+        "reviews": {
+          "path": "number_of_ratings"
+        },
+        "lat": {
+          "path": "coordinates.lat"
+        },
+        "lng": {
+          "path": "coordinates.long"
+        },
+        "deeplink": {
+          "path": "url"
+        }
+      }
+    },
+    "deeplink": {
+      "template": "{deeplink}",
+      "params": {},
+      "allowedHosts": [
+        "getyourguide.com",
+        "gygtest.com"
+      ],
+      "fixedLinks": true
+    },
+    "limits": {
+      "rateLimit": {
+        "requests": 60,
+        "perSeconds": 60
+      },
+      "timeoutMs": 10000,
+      "retries": 1,
+      "cacheSeconds": 1800,
+      "priority": 55,
+      "maxResponseBytes": 4000000,
+      "countries": [],
+      "currencies": []
+    },
+    "postback": {
+      "enabled": false
+    },
+    "multiCity": "unsupported"
+  }
+}

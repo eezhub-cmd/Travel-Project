@@ -11,6 +11,8 @@ const t = makeT(locale, content.translations?.[locale] || {});
 const action = localePath(locale, '/search/');
 /** always on the search box; other categories appear once one of their connectors is switched on */
 const ALWAYS = ['flights', 'hotels', 'cars', 'tours'];
+const adults = (n: number) => locale === 'ar' ? (n === 1 ? 'بالغ واحد' : n === 2 ? 'بالغان' : `${n} بالغين`) : `${n} ${n === 1 ? 'Adult' : 'Adults'}`;
+const rooms = (n: number) => locale === 'ar' ? (n === 1 ? 'غرفة واحدة' : n === 2 ? 'غرفتان' : `${n} غرف`) : `${n} ${n === 1 ? 'Room' : 'Rooms'}`;
 ---
 <form class="search-card" data-search-form action={action} method="get" novalidate data-compact={compact ? '1' : undefined}>
   <div class="tab-row">
@@ -20,8 +22,10 @@ const ALWAYS = ['flights', 'hotels', 'cars', 'tours'];
           <Fragment set:html={tabIcon(c)} />{t(`tab.${c}` as any)}
         </button>
       ))}
+      {(['visa', 'general'] as const).map((c) => (
+        <button type="button" role="tab" data-cat={c} data-always="1" aria-selected="false"><Fragment set:html={tabIcon(c)} />{t(`tab.${c}`)}</button>
+      ))}
     </div>
-    <a class="tab-link" href={localePath(locale, '/visa/')}><Fragment set:html={tabIcon('visa')} />{t('nav.visa')}</a>
   </div>
   <input type="hidden" name="category" value="flights" />
 
@@ -47,8 +51,8 @@ const ALWAYS = ['flights', 'hotels', 'cars', 'tours'];
           <input type="hidden" name="to" data-ac-code value={destination} />
         </div>
       </div>
-      <div class="field"><label for="f-depart">{t('form.depart')}</label><input id="f-depart" type="date" name="depart" required /></div>
-      <div class="field" data-return><label for="f-return">{t('form.return')}</label><input id="f-return" type="date" name="return" /></div>
+      <div class="field half"><label for="f-depart">{t('form.depart')}</label><input id="f-depart" type="date" name="depart" required /></div>
+      <div class="field half" data-return><label for="f-return">{t('form.return')}</label><input id="f-return" type="date" name="return" /></div>
       <div class="field" data-pax>
         <span class="lbl" id="pax-lbl">{t('form.travellers')}</span>
         <button type="button" class="val" data-pax-toggle aria-haspopup="dialog" aria-expanded="false" aria-labelledby="pax-lbl"></button>
@@ -99,21 +103,56 @@ const ALWAYS = ['flights', 'hotels', 'cars', 'tours'];
         <input id="s-loc" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" placeholder={locale === 'ar' ? 'لندن' : 'London'} data-ac-input name="location" />
         <input type="hidden" name="dest" data-ac-code />
       </div>
-      <div class="field"><label for="s-in" data-lbl-in>{t('form.checkin')}</label><input id="s-in" type="date" name="checkin" /></div>
-      <div class="field"><label for="s-out" data-lbl-out>{t('form.checkout')}</label><input id="s-out" type="date" name="checkout" /></div>
+      <div class="field half"><label for="s-in" data-lbl-in>{t('form.checkin')}</label><input id="s-in" type="date" name="checkin" /></div>
+      <div class="field half"><label for="s-out" data-lbl-out>{t('form.checkout')}</label><input id="s-out" type="date" name="checkout" /></div>
       <div class="field" data-guests>
         <label for="s-guests">{t('form.adults')} · {t('form.rooms')}</label>
         <select id="s-guests" name="guests">
-          {[1, 2, 3, 4, 5, 6].map((a) => [1, 2, 3].map((r) => r <= a && <option value={`${a}:${r}`} selected={a === 2 && r === 1}>{a} {t('form.adults')} · {r} {t('form.rooms')}</option>))}
+          {[1, 2, 3, 4, 5, 6].map((a) => [1, 2, 3].map((r) => r <= a && <option value={`${a}:${r}`} selected={a === 2 && r === 1}>{adults(a)} · {rooms(r)}</option>))}
         </select>
       </div>
       <div class="field" data-tour-pax hidden>
         <label for="s-pax">{t('form.travellers')}</label>
         <select id="s-pax" name="pax">
-          {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => <option value={n} selected={n === 2}>{n} {t('form.adults')}</option>)}
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => <option value={n} selected={n === 2}>{adults(n)}</option>)}
         </select>
       </div>
       <button class="btn btn-gold search-btn" type="submit">{t('form.search')}</button>
+    </div>
+  </div>
+
+  <!-- visas: any country, or the services for residents of Saudi Arabia (both handled by the team) -->
+  <div data-panel="visa" hidden>
+    <div class="trip-types" role="group" aria-label={t('tab.visa')}>
+      <button type="button" class="chip" data-visa="global" aria-pressed="true">{t('va.global')}</button>
+      <button type="button" class="chip" data-visa="ksa" aria-pressed="false">{t('va.ksa')}</button>
+    </div>
+    <div class="fields apply" data-visa-panel="global">
+      <div class="field" data-ac="country">
+        <label for="va-from">{t('va.passport')}</label>
+        <input id="va-from" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" placeholder={t('va.passportPh')} data-ac-input />
+        <input type="hidden" data-ac-code data-visa-passport />
+      </div>
+      <div class="field" data-ac="country">
+        <label for="va-to">{t('va.destination')}</label>
+        <input id="va-to" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" placeholder={t('va.destinationPh')} data-ac-input />
+        <input type="hidden" data-ac-code data-visa-destination />
+      </div>
+      <div class="field half"><label for="va-date">{t('va.arrival')}</label><input id="va-date" type="date" data-visa-arrival /></div>
+      <div class="field half"><label for="va-pax">{t('va.travellers')}</label>
+        <select id="va-pax" data-visa-travellers>{[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => <option value={n}>{n}</option>)}</select>
+      </div>
+      <button class="btn btn-gold search-btn" type="submit">{t('va.start')}</button>
+    </div>
+    <div class="svc-grid" data-visa-panel="ksa" hidden>
+      <a class="svc-tile" href={localePath(locale, '/visa/')}><strong>{t('va.ksa')}</strong><small>{t('sv.ksaBody')}</small></a>
+    </div>
+  </div>
+
+  <!-- the team's other services (Admin → Visa & services → General services) -->
+  <div data-panel="general" hidden>
+    <div class="svc-grid" data-general>
+      <a class="svc-tile" href={localePath(locale, '/visa/')}><strong>{t('sv.ksa')}</strong><small>{t('sv.ksaBody')}</small></a>
     </div>
   </div>
   <p class="notice" data-form-error hidden role="alert"></p>

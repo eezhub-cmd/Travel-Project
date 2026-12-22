@@ -6,13 +6,13 @@ export interface SampleQuery { origin: string; destination: string; location: st
 
 export function defaultSample(category: string): SampleQuery {
   const iso = (d: number) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
-  return { origin: 'LON', destination: category === 'flights' ? 'DXB' : 'Dubai', location: 'Dubai', departDate: iso(30), returnDate: iso(37), adults: 1, currency: 'GBP', locale: 'en', tripType: 'round' };
+  return { origin: 'LON', destination: 'DXB', location: 'Dubai', departDate: iso(30), returnDate: iso(37), adults: 1, currency: 'GBP', locale: 'en', tripType: 'round' };
 }
 
 export function sampleToQuery(s: SampleQuery, category: string) {
   const q: Record<string, unknown> = { adults: s.adults, currency: s.currency, locale: s.locale, departDate: s.departDate, children: 0, infants: 0 };
   if (category === 'flights') Object.assign(q, { origin: s.origin, destination: s.destination, tripType: s.tripType, returnDate: s.tripType === 'round' ? s.returnDate : undefined });
-  else Object.assign(q, { origin: s.origin || undefined, destination: s.location, location: s.location, returnDate: s.returnDate, rooms: 1 });
+  else Object.assign(q, { origin: s.origin || undefined, destination: s.destination || s.location, location: s.location, returnDate: s.returnDate, rooms: 1 });
   return q;
 }
 
@@ -27,7 +27,10 @@ export function SampleForm({ value, onChange, category }: { value: SampleQuery; 
           <Field label="Trip"><Select value={value.tripType} options={[['round', 'Round trip'], ['oneway', 'One way']]} onChange={set('tripType')} /></Field>
         </>
       ) : (
-        <Field label="{location}"><Text value={value.location} onInput={set('location')} /></Field>
+        <>
+          <Field label="{location}"><Text value={value.location} onInput={set('location')} /></Field>
+          <Field label="{destination}" hint="City code"><Text value={value.destination} onInput={(v) => set('destination')(v.toUpperCase())} mono /></Field>
+        </>
       )}
       <Field label="{depart_date}"><input type="date" value={value.departDate} onInput={(e) => set('departDate')((e.target as HTMLInputElement).value)} /></Field>
       {(category !== 'flights' || value.tripType === 'round') && <Field label="{return_date}"><input type="date" value={value.returnDate} onInput={(e) => set('returnDate')((e.target as HTMLInputElement).value)} /></Field>}

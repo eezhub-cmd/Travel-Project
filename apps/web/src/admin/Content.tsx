@@ -4,7 +4,7 @@ import { can, get, post, put, type User } from './api';
 import { Area, ErrorBox, Field, Num, Select, Text, Toggle, useAsync } from './ui';
 
 export type FType = 'text' | 'iata' | 'loc' | 'locarea' | 'num' | 'bool' | 'list' | 'codes' | 'select' | 'url' | 'items' | 'date' | 'time';
-export interface FDef { k: string; label: string; t: FType; options?: string[]; hint?: string; sub?: FDef[]; blank?: any }
+export interface FDef { k: string; label: string; t: FType; options?: (string | [string, string])[]; hint?: string; sub?: FDef[]; blank?: any }
 
 const loc = { en: '', ar: '' };
 const SCHEMAS: Record<string, { title: string; help: string; list: boolean; fields: FDef[]; blank?: () => any }> = {

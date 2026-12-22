@@ -1,0 +1,90 @@
+---
+/**
+ * Apply for a visa to any country, in three steps: the trip, the travellers, how to reach them.
+ * The visas on offer, with their prices and times, come from /api/visa (Admin → Visa & services →
+ * Global visas); for other destinations the traveller gives the purpose and the team replies.
+ */
+import Base from '../layouts/Base.astro';
+import { makeT, localePath, type Locale } from '../lib/i18n';
+import { getContent } from '../lib/build-data';
+
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const content = await getContent();
+const t = makeT(locale, content.translations?.[locale] || {});
+const purposes = ['tourist', 'business', 'family', 'transit', 'umrah', 'study', 'other'] as const;
+---
+<Base locale={locale} path="/visa/apply/" title={t('va.title')} description={t('va.metaDescription')} solidHeader>
+  <section class="block container visa">
+    <div class="visa-intro">
+      <nav class="switch" aria-label={t('tab.visa')}><a class="chip on" href={localePath(locale, '/visa/apply/')} aria-current="page">{t('va.global')}</a><a class="chip" href={localePath(locale, '/visa/')}>{t('va.ksa')}</a></nav>
+      <h1>{t('va.title')}</h1>
+      <p class="lead">{t('va.lead')}</p>
+      <ol class="steps"><li>{t('va.how1')}</li><li>{t('va.how2')}</li><li>{t('va.how3')}</li></ol>
+      <p class="muted-note">{t('va.note')}</p>
+    </div>
+
+    <div class="visa-card">
+      <p data-off hidden class="notice">{t('va.off')}</p>
+      <form data-apply novalidate>
+        <ol class="apply-steps" aria-hidden="true"><li class="on">1. {t('va.step1')}</li><li>2. {t('va.step2')}</li><li>3. {t('va.step3')}</li></ol>
+
+        <div class="step" data-step="0" tabindex="-1">
+          <div class="fields two">
+            <div class="field" data-ac="country"><label for="a-from">{t('va.passport')}</label>
+              <input id="a-from" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" placeholder={t('va.passportPh')} data-ac-input /><input type="hidden" name="passport" data-ac-code /></div>
+            <div class="field" data-ac="country"><label for="a-to">{t('va.destination')}</label>
+              <input id="a-to" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" placeholder={t('va.destinationPh')} data-ac-input /><input type="hidden" name="destination" data-ac-code /></div>
+            <div class="field"><label for="a-in">{t('va.arrival')}</label><input id="a-in" name="arrival" type="date" /></div>
+            <div class="field"><label for="a-out">{t('va.departure')}</label><input id="a-out" name="departure" type="date" /></div>
+            <div class="field"><label for="a-pax">{t('va.travellers')}</label><select id="a-pax" name="count">{[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => <option value={n}>{n}</option>)}</select></div>
+            <div class="field" data-purpose><label for="a-why">{t('va.purpose')}</label><select id="a-why" name="purpose">{purposes.map((p) => <option value={p}>{t(`va.p.${p}`)}</option>)}</select></div>
+          </div>
+          <fieldset class="services" data-products hidden><legend>{t('va.choose')}</legend><div class="service-list" data-product-list></div></fieldset>
+        </div>
+
+        <div class="step" data-step="1" tabindex="-1" hidden>
+          <small class="hint">{t('va.asPassport')} {t('va.expiryHint')}</small>
+          <div class="service-list" data-travellers></div>
+          <template data-traveller>
+            <div class="traveller" role="group">
+              <h3></h3>
+              <div class="fields two">
+                <div class="field"><label>{t('va.given')}</label><input data-k="given_name" maxlength="80" autocomplete="off" /></div>
+                <div class="field"><label>{t('va.family')}</label><input data-k="family_name" maxlength="80" autocomplete="off" /></div>
+                <div class="field"><label>{t('va.born')}</label><input data-k="born_on" type="date" min="1900-01-01" /></div>
+                <div class="field"><label>{t('va.expiry')}</label><input data-k="passport_expiry" type="date" /></div>
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <div class="step" data-step="2" tabindex="-1" hidden>
+          <dl class="apply-sum" data-summary></dl>
+          <div class="fields two">
+            <div class="field"><label for="a-name">{t('va.name')}</label><input id="a-name" name="name" autocomplete="name" maxlength="100" /></div>
+            <div class="field"><label for="a-phone">{t('sv.phone')}</label><input id="a-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" maxlength="20" placeholder="+44 …" /></div>
+          </div>
+          <div class="field"><label for="a-email">{t('va.email')}</label><input id="a-email" name="email" type="email" autocomplete="email" dir="ltr" maxlength="200" /></div>
+          <div class="field"><label for="a-notes">{t('visa.notes')}</label><textarea id="a-notes" name="notes" rows="3" maxlength="500"></textarea></div>
+          <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
+          <label class="consent"><input type="checkbox" name="consent" /> <span>{t('va.consent')}</span></label>
+        </div>
+
+        <p class="form-error" role="alert" data-error hidden></p>
+        <div class="step-btns">
+          <button class="btn btn-ghost" type="button" data-back hidden>{t('va.back')}</button>
+          <button class="btn btn-gold" type="submit" data-next>{t('va.next')}</button>
+        </div>
+      </form>
+      <div data-sent hidden class="sent" role="status" tabindex="-1">
+        <p data-sent-text></p>
+        <a class="btn btn-wa" data-sent-link href="#" target="_blank" rel="noopener">{t('visa.openAgain')}</a>
+      </div>
+    </div>
+  </section>
+  <script>
+    import { initApply } from '../scripts/visa-apply';
+    initApply();
+  </script>
+</Base>

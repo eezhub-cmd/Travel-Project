@@ -10,6 +10,7 @@
  */
 import { z } from 'zod';
 import { TamreerSettingsSchema } from './tamreer';
+import { DEFAULT_GENERAL_SERVICES, GeneralServiceSchema, GlobalVisaSetupSchema } from './global-visa';
 
 const localized = (max = 300) => z.object({ en: z.string().max(max).default(''), ar: z.string().max(max).default('') });
 
@@ -34,6 +35,9 @@ export const VisaSetupSchema = z.object({
   services: z.array(VisaServiceSchema).max(30).default([]),
   /** instant checks through Tamreer (Muqeem's Visa Validity Portal API); see tamreer.ts */
   tamreer: TamreerSettingsSchema.default({}),
+  /** visas for any country, and the services behind the General services button (global-visa.ts) */
+  global: GlobalVisaSetupSchema.default({}),
+  general: z.array(GeneralServiceSchema).max(30).default(DEFAULT_GENERAL_SERVICES),
 });
 export type VisaSetup = z.infer<typeof VisaSetupSchema>;
 

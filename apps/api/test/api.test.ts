@@ -2,10 +2,11 @@
  * End-to-end API test on Node: real Hono app + SQLite, outbound HTTP served by a fake fetch.
  * Covers stage 2 (Travelpayouts search → redirect → postback) and stage 3/4 admin flows.
  */
+import { readForecast } from '../src/weather';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createApp } from '../src/app';
+import { createApp, scheduled } from '../src/app';
 import { MemoryCache, type AppContext, type Env } from '../src/platform';
 import { NodeDb } from '../dev/node-db';
 import { mockHotels, mockLiteapiRates, mockTamreer, TAMREER_MOCK_CREDS } from '../dev/mock-provider';
@@ -95,6 +96,32 @@ describe('admin security', () => {
     expect(await r.json()).toEqual({ lat: null, lon: null, timezone: null });
   });
 
+  it('gives the weather near a place, cached, and null when the service fails', async () => {
+    const real = globalThis.fetch; const urls: string[] = []; let status = 200;
+    globalThis.fetch = (async (u: any) => {
+      urls.push(String(u));
+      return new Response(JSON.stringify({ properties: { timeseries: [
+        { time: new Date(Date.now() - 60_000).toISOString(), data: { instant: { details: { cloud_area_fraction: 100, wind_speed: 7 } }, next_1_hours: { summary: { symbol_code: 'heavyrain' } } } },
+        { time: new Date(Date.now() + 3600_000).toISOString(), data: { instant: { details: { cloud_area_fraction: 0, wind_speed: 1 } }, next_1_hours: { summary: { symbol_code: 'clearsky_day' } } } }] } }), { status });
+    }) as typeof fetch;
+    try {
+      const get = async (q: string) => { const r = await app.request('/api/weather?' + q); return { status: r.status, body: (await r.json()) as any }; };
+      expect((await get('lat=51.5&lon=-0.1')).body).toEqual({ weather: { kind: 'rain', intensity: 1, clouds: 1, wind: 7 } });
+      expect((await get('lat=51.6&lon=-0.2')).status).toBe(200); // the same half degree: from the cache
+      expect(urls).toEqual(['https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=51.5&lon=0']);
+      for (const bad of ['', 'lat=91&lon=0', 'lat=1&lon=', 'lat=1&lon=0%26x']) expect((await get(bad)).status).toBe(400);
+      status = 503;
+      expect((await get('lat=10&lon=10')).body).toEqual({ weather: null });
+      expect(urls).toHaveLength(2);
+    } finally { globalThis.fetch = real; }
+  });
+
+  it('reads thunder, snow, fog and plain skies', () => {
+    const at = (symbol: string, clouds: number) => readForecast({ properties: { timeseries: [{ time: '2026-01-01T00:00:00Z', data: { instant: { details: { cloud_area_fraction: clouds } }, next_1_hours: { summary: { symbol_code: symbol } } } }] } }, Date.parse('2026-01-01T00:30:00Z'))?.kind;
+    expect(['rainandthunder', 'lightsnowshowers_day', 'fog', 'clearsky_night', 'partlycloudy_day', 'cloudy'].map((s, i) => at(s, [90, 60, 100, 5, 50, 100][i]))).toEqual(['storm', 'snow', 'fog', 'clear', 'cloudy', 'overcast']);
+    expect(readForecast({}, 0)).toBeNull();
+  });
+
   it('rejects setup twice, bad logins and missing CSRF', async () => {
     expect((await call('POST', '/api/admin/setup', { setupToken: 'setup-123', email: 'x@y.z', password: 'another long password' })).status).toBe(409);
     expect((await call('POST', '/api/admin/login', { email: 'owner@gracelink.example', password: 'wrong' }, { auth: false })).status).toBe(401);
@@ -131,7 +158,7 @@ describe('admin security', () => {
     const created = await call('POST', '/api/admin/connectors', { kind: 'generic', definition: meta.json.blankHotels, note: 'created' });
     expect(created.status).toBe(201);
     expect(created.json.connector.category).toBe('hotels');
-    for (const f of ['liteapi-hotels.json', 'example-hotels-rest.json']) {
+    for (const f of readdirSync(join(import.meta.dirname, '../../../examples/connectors')).filter((n) => n.endsWith('.json') && !n.endsWith('.dev.json'))) {
       const file = JSON.parse(readFileSync(join(import.meta.dirname, '../../../examples/connectors', f), 'utf8'));
       const r = await call('POST', '/api/admin/connectors/import', file);
       expect(r.status, f).toBe(201);
@@ -139,6 +166,19 @@ describe('admin security', () => {
       await call('DELETE', `/api/admin/connectors/${r.json.connector.id}`);
     }
     await call('DELETE', `/api/admin/connectors/${created.json.connector.id}`);
+  });
+
+  it('tells the panel which keys are saved, masked and never in full', async () => {
+    const file = JSON.parse(readFileSync(join(import.meta.dirname, '../../../examples/connectors/viator-tours.json'), 'utf8'));
+    const { id } = (await call('POST', '/api/admin/connectors/import', file)).json.connector;
+    const of = async () => { const r = await call('GET', '/api/admin/connectors'); return { text: r.text, conn: r.json.connectors.find((x: any) => x.id === id) }; };
+    expect((await of()).conn.secrets).toEqual([]);
+    expect((await call('POST', `/api/admin/connectors/${id}/enabled`, { enabled: true })).status).toBe(400);
+    await call('PUT', `/api/admin/connectors/${id}/secrets/api_key`, { value: 'viator-very-secret-key-1234' });
+    const after = await of();
+    expect(after.conn.secrets.map((x: any) => x.name)).toEqual(['api_key']);
+    expect(after.text).not.toContain('viator-very-secret-key-1234');
+    await call('DELETE', `/api/admin/connectors/${id}`);
   });
 });
 
@@ -489,6 +529,87 @@ describe('KSA visa services via WhatsApp', () => {
     let last = 200;
     for (let i = 0; i < 11; i++) last = (await call('POST', '/api/visa/request', form, { auth: false, headers: { 'cf-connecting-ip': '198.51.100.7' } })).status;
     expect(last).toBe(429);
+  });
+});
+
+describe('global visas and general services', () => {
+  const person = { given_name: 'Sara', family_name: 'Malik', born_on: '1990-05-06', passport_expiry: future(900) };
+  const form = { passport: 'PK', destination: 'FR', purpose: 'tourist', product: '', arrival: future(40), departure: future(50), travellers: [person], name: 'Sara Malik', phone: '+44 7700 900123', email: 'sara@example.com', notes: '', locale: 'en', consent: true };
+  const ip = (n: number) => ({ auth: false as const, headers: { 'cf-connecting-ip': `203.0.113.${n}` } });
+  const setup = async () => (await call('GET', '/api/admin/content')).json.visa_setup;
+  const save = async (change: (v: any) => any) => call('PUT', '/api/admin/content/visa_setup', { value: change(await setup()) });
+
+  it('adds the new settings to a setup saved before they existed', async () => {
+    const { global: _g, general: _n, ...old } = await setup();
+    await db.run("UPDATE content SET value=? WHERE key='visa_setup'", JSON.stringify(old));
+    expect((await setup()).general.map((s: any) => s.id)).toEqual(['ksa_residents']);
+    const pub = (await call('GET', '/api/visa', undefined, { auth: false })).json;
+    expect(pub.global).toEqual({ enabled: true, products: [] });
+    expect(pub.general[0]).toMatchObject({ opens: 'ksa_residents', name: { en: 'Services for KSA residents' } });
+  });
+
+  it('checks visas and services in the admin, and shows the active ones on the site', async () => {
+    const visa = { id: 'france_tourist', destination: 'fr', nationalities: ['pk', 'IN'], purpose: 'tourist', name: { en: 'Short stay, France', ar: 'إقامة قصيرة، فرنسا' }, price_note: { en: 'Confirmed by our team', ar: '' } };
+    const own = { id: 'attestation', name: { en: 'Document attestation', ar: 'تصديق المستندات' }, opens: 'request' };
+    expect((await save((v) => ({ ...v, global: { ...v.global, products: [{ ...visa, destination: 'XX' }] } }))).status).toBe(400);
+    expect((await save((v) => ({ ...v, global: { ...v.global, products: [visa, visa] } }))).status).toBe(400);
+    expect((await save((v) => ({ ...v, global: { ...v.global, products: [{ ...visa, name: { en: ' ', ar: '' } }] } }))).status).toBe(400);
+    for (const link of ['javascript:alert(1)', 'http://insecure.example', '//evil.example', '/\\evil.example', '']) expect((await save((v) => ({ ...v, general: [{ ...own, opens: 'link', link }] }))).status, link).toBe(400);
+    expect((await save((v) => ({ ...v, global: { ...v.global, products: [visa, { ...visa, id: 'hidden', active: false }] }, general: [...v.general, own, { ...own, id: 'site', opens: 'link', link: '/visa/apply/' }] }))).status).toBe(200);
+    const pub = (await call('GET', '/api/visa', undefined, { auth: false })).json;
+    expect(pub.global.products).toHaveLength(1);
+    expect(pub.global.products[0]).toMatchObject({ destination: 'FR', nationalities: ['PK', 'IN'] });
+    expect(pub.general.map((s: any) => s.id)).toEqual(['ksa_residents', 'attestation', 'site']);
+  });
+
+  it('refuses applications that cannot be right', async () => {
+    const bad: Record<string, unknown>[] = [{ destination: 'PK' }, { destination: 'ZZ' }, { arrival: '2020-01-01' }, { arrival: '2027-02-31' }, { departure: future(10) }, { consent: false }, { website: 'spam' }, { travellers: [] }, { travellers: Array(10).fill(person) },
+      { travellers: [{ ...person, passport_expiry: future(5) }] }, { travellers: [{ ...person, born_on: future(60) }] }, { email: 'nope' }];
+    for (const [i, change] of bad.entries()) expect((await call('POST', '/api/visa/apply', { ...form, ...change }, ip(10 + i))).status, JSON.stringify(change).slice(0, 80)).toBe(400);
+    expect((await call('POST', '/api/visa/apply', { ...form, product: 'hidden' }, ip(30))).status).toBe(404);
+    expect((await call('POST', '/api/visa/apply', { ...form, product: 'france_tourist', passport: 'BD' }, ip(30))).status).toBe(404); // not offered to this passport
+  });
+
+  it('stores an application with the travellers encrypted, and hands a summary to WhatsApp', async () => {
+    const r = await call('POST', '/api/visa/apply', { ...form, product: 'france_tourist' }, ip(31));
+    expect(r.status).toBe(200);
+    expect(r.json.reference).toMatch(/^GV[A-Z0-9]{10}$/);
+    const text = new URL(r.json.whatsappUrl).searchParams.get('text')!;
+    for (const part of ['Destination: France', 'Passport: Pakistan', 'Visa: Short stay, France', 'Travellers (1): Sara Malik', r.json.reference]) expect(text).toContain(part);
+    expect(text).not.toContain('1990-05-06');
+    const row = await db.first<any>('SELECT * FROM visa_requests WHERE reference=?', r.json.reference);
+    expect(row).toMatchObject({ kind: 'global', destination: 'FR', nationality: 'Pakistan', service_name: 'France: Short stay, France', travellers_count: 1, status: 'new' });
+    expect(JSON.stringify(row)).not.toContain('1990-05-06');
+    const listed = (await call('GET', '/api/admin/visa-requests')).json.requests.find((x: any) => x.id === row.id);
+    expect(listed).toMatchObject({ kind: 'global', has_travellers: 1, email: 'sara@example.com' });
+    expect(listed.travellers_enc).toBeUndefined();
+    expect((await call('GET', `/api/admin/visa-requests/${row.id}/travellers`, undefined, { auth: false })).status).toBe(401);
+    expect((await call('GET', `/api/admin/visa-requests/${row.id}/travellers`)).json.travellers).toEqual([person]);
+    expect((await call('GET', '/api/admin/audit')).json.audit.map((a: any) => a.action)).toContain('visa_request.travellers_viewed');
+    // nothing is erased before the trip; afterwards the travellers' details go and the request stays
+    await scheduled(ctx);
+    expect((await db.first<any>('SELECT travellers_enc FROM visa_requests WHERE id=?', row.id))!.travellers_enc).toBeTruthy();
+    await db.run('UPDATE visa_requests SET travel_date=?, departure_date=? WHERE id=?', '2025-01-01', '2025-01-09', row.id);
+    await scheduled(ctx);
+    expect((await db.first<any>('SELECT travellers_enc, name FROM visa_requests WHERE id=?', row.id))).toEqual({ travellers_enc: null, name: 'Sara Malik' });
+    expect((await call('GET', `/api/admin/visa-requests/${row.id}/travellers`)).status).toBe(404);
+  });
+
+  it('works in Arabic without a listed visa, and takes general service requests', async () => {
+    const r = await call('POST', '/api/visa/apply', { ...form, destination: 'TR', locale: 'ar', departure: '' }, ip(32));
+    expect(new URL(r.json.whatsappUrl).searchParams.get('text')).toContain('التأشيرة: سياحة');
+    const ask = { service: 'attestation', name: 'Omar Ali', phone: '+966 55 111 2222', notes: 'Two certificates', locale: 'en', consent: true };
+    const s = await call('POST', '/api/services/request', ask, ip(33));
+    expect(new URL(s.json.whatsappUrl).searchParams.get('text')).toContain('Service: Document attestation');
+    expect(await db.first<any>('SELECT * FROM visa_requests WHERE reference=?', s.json.reference)).toMatchObject({ kind: 'general', service_id: 'attestation' });
+    for (const service of ['ksa_residents', 'site', 'none']) expect((await call('POST', '/api/services/request', { ...ask, service }, ip(34))).status).toBe(404);
+  });
+
+  it('can be switched off', async () => {
+    await save((v) => ({ ...v, global: { ...v.global, enabled: false } }));
+    expect((await call('GET', '/api/visa', undefined, { auth: false })).json.global).toEqual({ enabled: false, products: [] });
+    expect((await call('POST', '/api/visa/apply', form, ip(35))).status).toBe(503);
+    await save((v) => ({ ...v, global: { ...v.global, enabled: true } }));
   });
 });
 

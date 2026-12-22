@@ -1,0 +1,152 @@
+{
+  "format": "gracelink-connector",
+  "formatVersion": 1,
+  "kind": "generic",
+  "builtin": null,
+  "definition": {
+    "schemaVersion": 1,
+    "name": "Viator tours",
+    "description": "Viator affiliate API (Partner API v2, Basic Access). Request and fields from docs.viator.com/partner-api (POST /search/freetext). Viator pays commission only on its links left exactly as given, so no per-click sub-ID is added: bookings show in your Viator account under the campaign \"gracelink\". Affiliate accounts get no Arabic texts, so titles are in English.",
+    "category": "tours",
+    "protocol": "rest",
+    "environment": "live",
+    "baseUrls": {
+      "sandbox": "https://api.sandbox.viator.com/partner",
+      "live": "https://api.viator.com/partner"
+    },
+    "secrets": [
+      "api_key"
+    ],
+    "auth": [
+      {
+        "type": "api_key",
+        "in": "header",
+        "name": "exp-api-key",
+        "secret": "api_key"
+      }
+    ],
+    "headers": {
+      "Accept": "application/json;version=2.0",
+      "Accept-Language": "en-US"
+    },
+    "search": {
+      "method": "POST",
+      "path": "/search/freetext",
+      "query": {
+        "campaign-value": "gracelink"
+      },
+      "headers": {},
+      "bodyType": "json",
+      "body": "{\n  \"searchTerm\": \"{location}\",\n  \"currency\": \"{currency}\",\n  \"productFiltering\": { \"dateRange\": { \"from\": \"{check_in}\", \"to\": \"{check_out}\" } },\n  \"searchTypes\": [{ \"searchType\": \"PRODUCTS\", \"pagination\": { \"start\": 1, \"count\": 50 } }]\n}",
+      "pagination": {
+        "type": "none"
+      },
+      "polling": {
+        "enabled": false
+      }
+    },
+    "mapping": {
+      "format": "json",
+      "itemsPath": "$.products.results[*]",
+      "fields": {
+        "provider_offer_id": {
+          "path": "productCode"
+        },
+        "title": {
+          "path": "title"
+        },
+        "price": {
+          "path": "pricing.summary.fromPrice"
+        },
+        "currency": {
+          "path": "pricing.currency",
+          "transforms": [
+            "upper"
+          ]
+        },
+        "image": {
+          "path": "images[0].variants[?(@.width >= 400)].url",
+          "transforms": [
+            "first"
+          ]
+        },
+        "rating": {
+          "path": "reviews.combinedAverageRating",
+          "transforms": [
+            "scale_5_to_10"
+          ]
+        },
+        "reviews": {
+          "path": "reviews.totalReviews"
+        },
+        "duration": {
+          "path": "duration.fixedDurationInMinutes"
+        },
+        "deeplink": {
+          "path": "productUrl"
+        }
+      }
+    },
+    "deeplink": {
+      "template": "{deeplink}",
+      "params": {},
+      "allowedHosts": [
+        "viator.com"
+      ],
+      "fixedLinks": true
+    },
+    "limits": {
+      "rateLimit": {
+        "requests": 60,
+        "perSeconds": 60
+      },
+      "timeoutMs": 10000,
+      "retries": 1,
+      "cacheSeconds": 1800,
+      "priority": 55,
+      "maxResponseBytes": 4000000,
+      "countries": [],
+      "currencies": [
+        "GBP",
+        "USD",
+        "EUR",
+        "AED",
+        "ARS",
+        "AUD",
+        "BRL",
+        "CAD",
+        "CHF",
+        "CLP",
+        "CNY",
+        "COP",
+        "DKK",
+        "FJD",
+        "HKD",
+        "IDR",
+        "ILS",
+        "INR",
+        "ISK",
+        "JPY",
+        "KRW",
+        "MXN",
+        "MYR",
+        "NOK",
+        "NZD",
+        "PEN",
+        "PHP",
+        "PLN",
+        "SEK",
+        "SGD",
+        "THB",
+        "TRY",
+        "TWD",
+        "VND",
+        "ZAR"
+      ]
+    },
+    "postback": {
+      "enabled": false
+    },
+    "multiCity": "unsupported"
+  }
+}

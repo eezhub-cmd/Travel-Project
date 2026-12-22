@@ -1,5 +1,7 @@
-/** Search form: category tabs, autocomplete combobox, travellers popover, multi-city legs, validation. */
-import { addDays, getJson, isoDate, locale, t } from './common';
+/** Search form: category tabs, visa and general services, autocomplete combobox, travellers popover, multi-city legs, validation. */
+import { exactCountry, findCountries } from '@gracelink/core/countries';
+import { addDays, esc, getJson, isoDate, locale, localeHref, t } from './common';
+import { serviceHref, type VisaInfo } from './services';
 
 type Place = { code: string; name: string; city?: string; country?: string; type: string };
 
@@ -8,12 +10,13 @@ const debounce = <A extends unknown[]>(fn: (...a: A) => void, ms: number) => {
   return (...a: A) => { clearTimeout(h); h = setTimeout(() => fn(...a), ms); };
 };
 
-function attachAutocomplete(field: HTMLElement) {
+/** `data-ac`: place (cities and airports), city, or country. */
+export function attachAutocomplete(field: HTMLElement) {
   if (field.dataset.acBound) return;
   field.dataset.acBound = '1';
   const input = field.querySelector<HTMLInputElement>('[data-ac-input]')!;
   const code = field.querySelector<HTMLInputElement>('[data-ac-code]')!;
-  const cityOnly = field.dataset.ac === 'city';
+  const cityOnly = field.dataset.ac === 'city', country = field.dataset.ac === 'country';
   const list = document.createElement('ul');
   list.className = 'ac-list';
   list.setAttribute('role', 'listbox');
@@ -26,7 +29,7 @@ function attachAutocomplete(field: HTMLElement) {
 
   const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; };
   const choose = (p: Place) => {
-    input.value = cityOnly ? (p.city || p.name) : `${p.name} (${p.code})`;
+    input.value = country ? p.name : cityOnly ? (p.city || p.name) : `${p.name} (${p.code})`;
     code.value = p.code;
     if (cityOnly) input.dataset.city = p.city || p.name;
     close();
@@ -50,6 +53,11 @@ function attachAutocomplete(field: HTMLElement) {
     input.setAttribute('aria-expanded', String(!list.hidden));
     input.setAttribute('aria-activedescendant', active >= 0 ? `${list.id}-${active}` : '');
   };
+  const countries = (q: string) => {
+    items = findCountries(q, locale()).map((c) => ({ ...c, type: 'country' }));
+    active = items.length ? 0 : -1;
+    render();
+  };
   const lookup = debounce(async (q: string) => {
     if (q.length < 2) { items = []; render(); return; }
     try {
@@ -61,6 +69,7 @@ function attachAutocomplete(field: HTMLElement) {
     } catch { items = []; render(); }
   }, 180);
   input.addEventListener('input', () => {
+    if (country) { code.value = exactCountry(input.value, locale()); countries(input.value); return; }
     code.value = /^[A-Za-z]{3}$/.test(input.value.trim()) ? input.value.trim().toUpperCase() : '';
     lookup(input.value.trim());
   });
@@ -90,7 +99,10 @@ export function initSearchForm() {
     catInput.value = cat;
     for (const b of $$<HTMLButtonElement>('[data-cat]')) b.setAttribute('aria-selected', String(b.dataset.cat === cat));
     $('[data-panel="flights"]').hidden = cat !== 'flights';
-    $('[data-panel="stay"]').hidden = cat === 'flights';
+    $('[data-panel="visa"]').hidden = cat !== 'visa';
+    $('[data-panel="general"]').hidden = cat !== 'general';
+    $('[data-panel="stay"]').hidden = ['flights', 'visa', 'general'].includes(cat);
+    err.hidden = true;
     const [loc, din, dout] = cat === 'hotels' ? ['form.destination', 'form.checkin', 'form.checkout']
       : cat === 'cars' ? ['form.pickupCity', 'form.pickupDate', 'form.dropoffDate']
       : cat === 'tours' ? ['form.destination', 'form.startDate', 'form.endDate']
@@ -106,6 +118,24 @@ export function initSearchForm() {
   getJson<{ categories: string[] }>('/categories').then((r) => {
     for (const b of $$<HTMLButtonElement>('[data-cat]')) b.hidden = !b.dataset.always && !r.categories.includes(b.dataset.cat!);
   }).catch(() => { /* the always-on tabs only */ });
+
+  // ---- visas and general services ----
+  const setVisa = (which: string) => {
+    for (const b of $$<HTMLButtonElement>('[data-visa]')) b.setAttribute('aria-pressed', String(b.dataset.visa === which));
+    for (const el of $$('[data-visa-panel]')) el.hidden = el.dataset.visaPanel !== which;
+  };
+  for (const b of $$<HTMLButtonElement>('[data-visa]')) b.addEventListener('click', () => setVisa(b.dataset.visa!));
+  const visaDate = $<HTMLInputElement>('[data-visa-arrival]');
+  visaDate.min = today;
+  visaDate.value = addDays(today, 30);
+  const tile = (href: string, name: { en: string; ar: string }, text: { en: string; ar: string }) =>
+    `<a class="svc-tile" href="${esc(href)}"><strong>${esc(name[locale()] || name.en)}</strong><small>${esc(text[locale()] || text.en)}</small></a>`;
+  getJson<VisaInfo>('/visa').then((v) => {
+    if (!v.global.enabled) { $('[data-visa="global"]').hidden = true; setVisa('ksa'); }
+    if (v.enabled && v.services.length) $('[data-visa-panel="ksa"]').innerHTML = v.services.map((s) => tile(`${localeHref('/visa/')}?service=${encodeURIComponent(s.id)}`, s.name, s.description)).join('');
+    if (v.general.length) $('[data-general]').innerHTML = v.general.map((s) => tile(serviceHref(s), s.name, s.description)).join('');
+    else $('[data-cat="general"]').hidden = true;
+  }).catch(() => { /* the built-in links stay */ });
 
   // ---- trip type ----
   const tripInput = $<HTMLInputElement>('input[name="trip"]');
@@ -224,12 +254,23 @@ export function initSearchForm() {
   setTrip(p('trip') || 'round');
 
   // ---- submit ----
+  form.addEventListener('input', () => { err.hidden = true; });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     err.hidden = true;
     const cat = catInput.value;
     const out = new URLSearchParams({ category: cat });
     const fail = (m: string) => { err.textContent = m; err.hidden = false; return; };
+    if (cat === 'general') return;
+    if (cat === 'visa') {
+      const passport = $<HTMLInputElement>('[data-visa-passport]').value, destination = $<HTMLInputElement>('[data-visa-destination]').value;
+      if (!passport) return fail(t('va.e.passport'));
+      if (!destination) return fail(t('va.e.destination'));
+      if (passport === destination) return fail(t('va.e.same'));
+      if (!visaDate.value || visaDate.value < today) return fail(t('va.e.arrival'));
+      location.href = `${localeHref('/visa/apply/')}?${new URLSearchParams({ passport, destination, arrival: visaDate.value, travellers: $<HTMLSelectElement>('[data-visa-travellers]').value })}`;
+      return;
+    }
     if (cat === 'flights') {
       const trip = tripInput.value;
       out.set('trip', trip);

@@ -1,0 +1,70 @@
+---
+/** General services: the list the team keeps (Admin → Visa & services → General services), and a short request form for those that need one. */
+import Base from '../layouts/Base.astro';
+import { makeT, localePath, type Locale } from '../lib/i18n';
+import { getContent } from '../lib/build-data';
+
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const content = await getContent();
+const t = makeT(locale, content.translations?.[locale] || {});
+---
+<Base locale={locale} path="/services/" title={t('sv.title')} description={t('sv.metaDescription')} solidHeader>
+  <section class="block container visa">
+    <div class="visa-intro">
+      <h1>{t('sv.title')}</h1>
+      <p class="lead">{t('sv.lead')}</p>
+    </div>
+    <div>
+      <div class="service-list" data-list>
+        <a class="svc" href={localePath(locale, '/visa/')}><span><strong>{t('sv.ksa')}</strong><small>{t('sv.ksaBody')}</small></span></a>
+      </div>
+      <div class="visa-card" data-request hidden>
+        <form data-service-form novalidate>
+          <div><h2 data-name style="margin:0;font-size:1.2rem"></h2><p class="muted-note" data-text style="margin:.3rem 0 0"></p></div>
+          <div class="fields two">
+            <div class="field"><label for="s-name">{t('va.name')}</label><input id="s-name" name="name" autocomplete="name" maxlength="100" /></div>
+            <div class="field"><label for="s-phone">{t('sv.phone')}</label><input id="s-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" maxlength="20" /></div>
+          </div>
+          <div class="field"><label for="s-notes">{t('sv.request')}</label><textarea id="s-notes" name="notes" rows="4" maxlength="500"></textarea></div>
+          <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
+          <label class="consent"><input type="checkbox" name="consent" /> <span>{t('visa.consent')}</span></label>
+          <p class="form-error" role="alert" data-error hidden></p>
+          <div class="step-btns"><a class="btn btn-ghost" href={localePath(locale, '/services/')}>{t('sv.back')}</a><button class="btn btn-wa" type="submit">{t('visa.send')}</button></div>
+        </form>
+        <div data-sent hidden class="sent" role="status">
+          <p data-sent-text></p>
+          <a class="btn btn-wa" data-sent-link href="#" target="_blank" rel="noopener">{t('visa.openAgain')}</a>
+        </div>
+      </div>
+    </div>
+  </section>
+  <script>
+    import { esc, getJson, locale, t } from '../scripts/common';
+    import { pick, sendRequest, serviceHref, type VisaInfo } from '../scripts/services';
+    const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s)!;
+    getJson<VisaInfo>('/visa').then(({ general }) => {
+      $('[data-list]').innerHTML = general.map((s) => `<a class="svc" href="${esc(serviceHref(s))}"><span><strong>${esc(pick(s.name))}</strong>${pick(s.description) ? `<small>${esc(pick(s.description))}</small>` : ''}${pick(s.price_note) ? `<small class="price-note">${esc(pick(s.price_note))}</small>` : ''}</span></a>`).join('');
+      const wanted = new URLSearchParams(location.search).get('service');
+      const service = general.find((s) => s.id === wanted && s.opens === 'request');
+      if (!service) return;
+      $('[data-list]').hidden = true;
+      $('[data-request]').hidden = false;
+      $('[data-name]').textContent = pick(service.name);
+      $('[data-text]').textContent = [pick(service.description), pick(service.price_note)].filter(Boolean).join(' ');
+      const form = $<HTMLFormElement>('[data-service-form]'), err = $('[data-error]');
+      const show = (m: string) => { err.textContent = m; err.hidden = !m; };
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const f = new FormData(form), get = (k: string) => String(f.get(k) || '').trim();
+        if (get('name').length < 2 || !/^\+?[0-9 ()-]{7,20}$/.test(get('phone'))) { show(t('va.e.contact')); return; }
+        if (!f.get('consent')) { show(t('va.e.consent')); return; }
+        show('');
+        void sendRequest('/services/request', { service: service.id, name: get('name'), phone: get('phone'), notes: get('notes'), locale: locale(), consent: true, website: String(f.get('website') || '') }, {
+          button: form.querySelector('button')!, error: show,
+          sent: (r) => { form.hidden = true; $('[data-sent-text]').textContent = t('visa.sent', { ref: r.reference }); $<HTMLAnchorElement>('[data-sent-link]').href = r.whatsappUrl; $('[data-sent]').hidden = false; },
+        });
+      });
+    }).catch(() => { /* the built-in link stays */ });
+  </script>
+</Base>

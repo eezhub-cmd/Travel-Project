@@ -2,10 +2,10 @@
  * Home page opening (components/Journey.astro). While the section is pinned, the scroll position
  * moves the space scene (scripts/space-scene.ts): sunrise over the edge of the Earth, the Sun
  * swinging round to light Arabia, then a dive down through the clouds. After the last chapter
- * comes the landing: the picture stays still and slides up to fill the top half, and the search
- * box, which follows the section, rises into the lower half. Then the pin lets go and the page
- * scrolls normally. The dive ends in a blue sky by day and a starry night sky by night, following
- * the site's theme (scripts in Base.astro: whether the Sun is up where the visitor is).
+ * comes the landing: the picture stays still and slides up, and the search box, which follows the
+ * section, is already there: it starts to rise near the end of the dive, so no empty sky is left to
+ * scroll past. Then the pin lets go, and the page ends with the whole box still on the screen (coast.ts). The dive ends in the visitor's own sky: the Sun's height there now (dawn, day,
+ * sunset, night) and the weather (clouds, rain, snow, fog, storm), both from the scripts in Base.astro.
  *
  * - the scene starts only after the page's load event, so the still image (the LCP element) and
  *   the rest of the page come first; the still image stays until the scene's first frame is drawn;
@@ -14,9 +14,10 @@
  *   (decided before the first paint by the inline script in Journey.astro).
  */
 import { createSpaceScene, type SpaceScene } from './space-scene';
+import { currentSky } from './sky';
 
 /** Scroll used by the landing, in screen heights. The story itself takes --screens screens (Journey.astro, global.css). */
-const LANDING = 0.5;
+const LANDING = 0.25;
 /** Where each chapter starts and ends, as a share of the story: the last one, the dive from orbit to the ground, gets half. */
 const BOUNDS = [0, 0.25, 0.5, 1];
 /** How far the frozen picture slides up at most, as a share of the screen height. It slides less where the search
@@ -54,6 +55,9 @@ export function initJourney(root: HTMLElement): void {
     return run > 0 ? Math.min(1, Math.max(0, -r.top / run)) : 0;
   };
 
+  /** how far the picture slides up, as a share of its height */
+  const slideShare = () => (parseFloat(root.dataset.slide || '0') || 0) / Math.max(1, pin.offsetHeight);
+
   const update = () => {
     pending = false;
     const p = progress();
@@ -76,6 +80,8 @@ export function initJourney(root: HTMLElement): void {
       const footAtEnd = box.getBoundingClientRect().bottom - (r.top + (r.height - pin.offsetHeight));
       slide = Math.min(slide, Math.max(0, pin.offsetHeight - footAtEnd - BELOW_BOX));
     }
+    // the sea below (scripts/coast.ts) starts where the picture ends once it has slid up
+    if (root.dataset.slide !== slide.toFixed(0)) { root.dataset.slide = slide.toFixed(0); scene?.setSlide(slideShare()); root.dispatchEvent(new Event('journey-slide')); }
     stage.style.transform = land > 0 ? `translate3d(0, ${(-slide * land).toFixed(1)}px, 0)` : '';
     if (bar) bar.style.transform = `scaleX(${story})`;
     // the picture shows through behind the glass search box, down to where the slid-up picture ends
@@ -89,15 +95,16 @@ export function initJourney(root: HTMLElement): void {
   const start = () => {
     scene = createSpaceScene(canvas, {
       best: new URLSearchParams(location.search).has('space-stills'),
-      night: document.documentElement.dataset.theme === 'dark',
+      sky: currentSky(),
+      slide: slideShare(),
       onReady: () => root.classList.add('ready'),
     });
     if (!scene) return;
     scene.setProgress(Math.min(1, progress() / storyShare), true);
     scene.setVisible(visible);
     canvas.addEventListener('space-lost', () => root.classList.remove('ready'));
-    // day or night where the visitor is: the sky follows when the theme changes (at sunrise or sunset, or once the location is known)
-    addEventListener('gl:theme', () => scene?.setNight(document.documentElement.dataset.theme === 'dark'));
+    // checked every minute, and when the location or the weather becomes known
+    addEventListener('gl:sky', () => scene?.setSky(currentSky()));
     (window as Window & { __space?: SpaceScene }).__space = scene; // used by tools/make-space-stills.mjs
   };
   const idle = () => ('requestIdleCallback' in window ? requestIdleCallback(start, { timeout: 1500 }) : setTimeout(start, 200));

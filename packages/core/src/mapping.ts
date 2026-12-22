@@ -31,7 +31,7 @@ export interface ResponseMapping {
 export const TRANSFORMS = [
   'number', 'integer', 'string', 'upper', 'lower', 'trim', 'bool', 'first', 'last', 'count',
   'divide:N', 'multiply:N', 'add:N', 'round:N', 'seconds_to_minutes', 'hours_to_minutes', 'iso_duration_to_minutes',
-  'min', 'max', 'unix_to_iso', 'unix_ms_to_iso', 'date_only', 'join:SEP', 'prefix:TEXT', 'suffix:TEXT', 'map:A=B|C=D', 'scale_5_to_10', 'scale_100_to_10',
+  'min', 'max', 'unix_to_iso', 'unix_ms_to_iso', 'date_only', 'join:SEP', 'prefix:TEXT', 'suffix:TEXT', 'replace:OLD=NEW', 'map:A=B|C=D', 'scale_5_to_10', 'scale_100_to_10',
 ] as const;
 
 export function validateTransforms(list: string[] = []): string[] {
@@ -41,6 +41,7 @@ export function validateTransforms(list: string[] = []): string[] {
     const [name, arg] = splitOnce(t, ':');
     if (!names.includes(name)) errs.push(`Unknown transform "${t}"`);
     if (['divide', 'multiply', 'add', 'round'].includes(name) && (arg === undefined || isNaN(Number(arg)))) errs.push(`Transform "${t}" needs a numeric argument`);
+    if (name === 'replace' && !/^[^=]+=/.test(arg ?? '')) errs.push(`Transform "${t}" must look like replace:OLD=NEW`);
     if (name === 'divide' && Number(arg) === 0) errs.push('divide:0 is not allowed');
   }
   return errs;
@@ -85,6 +86,7 @@ export function applyTransforms(value: unknown, transforms: string[] = []): unkn
       case 'join': v = Array.isArray(v) ? v.join(arg ?? ',') : v; break;
       case 'prefix': v = v == null || v === '' ? v : (arg ?? '') + String(v); break;
       case 'suffix': v = v == null || v === '' ? v : String(v) + (arg ?? ''); break;
+      case 'replace': { const [from, to = ''] = splitOnce(arg || '', '='); v = v == null || !from ? v : String(v).split(from).join(to); break; }
       case 'scale_5_to_10': { const n = toNum(v); v = n === undefined ? undefined : n * 2; break; }
       case 'scale_100_to_10': { const n = toNum(v); v = n === undefined ? undefined : n / 10; break; }
       case 'map': {

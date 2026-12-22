@@ -5,7 +5,7 @@
  * changes apply without rebuilding the site.
  */
 import Base from '../layouts/Base.astro';
-import { makeT, type Locale } from '../lib/i18n';
+import { localePath, makeT, type Locale } from '../lib/i18n';
 import { getContent } from '../lib/build-data';
 
 interface Props { locale: Locale }
@@ -17,6 +17,7 @@ const minDate = new Date().toISOString().slice(0, 10);
 <Base locale={locale} path="/visa/" title={t('visa.title')} description={t('visa.metaDescription')} solidHeader>
   <section class="block container visa">
     <div class="visa-intro">
+      <nav class="switch" aria-label={t('tab.visa')}><a class="chip" href={localePath(locale, '/visa/apply/')}>{t('va.global')}</a><a class="chip on" href={localePath(locale, '/visa/')} aria-current="page">{t('va.ksa')}</a></nav>
       <h1>{t('visa.title')}</h1>
       <p class="lead">{t('visa.lead')}</p>
       <ol class="steps">

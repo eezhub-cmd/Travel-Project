@@ -30,12 +30,12 @@
   --skel-a: #ece8de; --skel-b: #f6f3ec;
   --notice-bg: #fff8eb; --notice-line: #f1d9a8; --notice-ink: #6b4a12;
   --err-bg: #fdecee; --err-ink: #a11d2b; --yes-bg: #e3f4ec;
-  --btn-navy: #0e1735; --promo-bg: #0e1735; --promo-line: transparent; --amount: #0e1735;
+  --btn-navy: #0e1735; --amount: #0e1735;
   /* the glass search box */
-  --glass-solid: rgba(255,255,255,.55); --glass-frost: rgba(255,255,255,.42); --glass-clear: rgba(255,255,255,.14);
+  --glass-solid: rgba(255,255,255,.55); --glass-frost: rgba(255,255,255,.42);
   --glass-edge: rgba(7,11,26,.38);
   --glass-shadow: 0 22px 48px -18px rgba(7,11,26,.75), 0 0 0 1px rgba(255,255,255,.18), inset 0 1px 0 rgba(255,255,255,.55), inset 0 0 0 1px rgba(255,255,255,.12);
-  --pane-solid: rgba(255,255,255,.55); --pane-clear: rgba(255,255,255,.34); --pane-hover: rgba(255,255,255,.68); --pane-edge: rgba(255,255,255,.65);
+  --pane-solid: rgba(255,255,255,.55); --pane-clear: rgba(255,255,255,.52); --pane-hover: rgba(255,255,255,.68); --pane-edge: rgba(255,255,255,.65);
   --pane-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 4px 12px -6px rgba(7,11,26,.45);
   --chip-on-bg: rgba(14,23,53,.55); --chip-on-edge: rgba(255,255,255,.35); --chip-on-ink: #ffffff;
   --chip-on-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 6px 14px -6px rgba(7,11,26,.7);
@@ -55,18 +55,30 @@
   --skel-a: #111a35; --skel-b: #1a2550;
   --notice-bg: rgba(232,169,91,.1); --notice-line: rgba(232,169,91,.35); --notice-ink: #f0c987;
   --err-bg: rgba(161,29,43,.22); --err-ink: #ff9aa5; --yes-bg: rgba(79,211,155,.14);
-  --btn-navy: #24306a; --promo-bg: #111a35; --promo-line: #253159; --amount: #e9edf7;
-  --glass-solid: rgba(17,26,53,.92); --glass-frost: rgba(17,26,53,.5); --glass-clear: rgba(10,16,38,.28);
+  --btn-navy: #24306a; --amount: #e9edf7;
+  --glass-solid: rgba(17,26,53,.92); --glass-frost: rgba(17,26,53,.5);
   --glass-edge: rgba(0,0,0,.55);
   --glass-shadow: 0 24px 50px -16px rgba(0,0,0,.85), inset 0 1px 0 rgba(255,255,255,.14), inset 0 0 0 1px rgba(255,255,255,.07);
-  --pane-solid: rgba(255,255,255,.07); --pane-clear: rgba(255,255,255,.07); --pane-hover: rgba(255,255,255,.13); --pane-edge: rgba(255,255,255,.16);
+  --pane-solid: rgba(255,255,255,.07); --pane-clear: rgba(14,22,46,.42); --pane-hover: rgba(255,255,255,.13); --pane-edge: rgba(255,255,255,.16);
   --pane-shadow: inset 0 1px 0 rgba(255,255,255,.1), 0 4px 12px -6px rgba(0,0,0,.6);
   --chip-on-bg: rgba(227,189,119,.82); --chip-on-edge: rgba(255,240,210,.5); --chip-on-ink: #0b1124;
   --chip-on-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 6px 14px -6px rgba(0,0,0,.7);
   --field-focus: rgba(255,255,255,.12); --field-label: #9aa4bd; --placeholder: #9aa4bd; --card-note: #9aa4bd;
 }
+/* Tints for the time of day and the weather (data-phase and data-weather, set in Base.astro): only the
+   page's ground colours change, so text keeps its contrast. */
+[data-theme="light"]:is([data-weather="overcast"], [data-weather="rain"], [data-weather="storm"], [data-weather="fog"], [data-weather="snow"]) { --paper: #eef0f3; --hover-bg: #eef0f3; --line: #d9dde4; }
+[data-theme="light"][data-phase="dawn"] { --paper: #faf0ec; --hover-bg: #faf0ec; --line: #ecdcd6; }
+[data-theme="light"][data-phase="dusk"] { --paper: #fbf0e0; --hover-bg: #fbf0e0; --line: #ecdcc4; }
+[data-theme="dark"][data-phase="dawn"] { --paper: #10102a; --card: #191a3c; --line: #2e2f5a; }
+[data-theme="dark"][data-phase="dusk"] { --paper: #160f28; --card: #211838; --line: #392c58; }
+/* the glowing sky shows through the dark glass, so its small text is lighter than at night */
+[data-theme="dark"]:is([data-phase="dawn"], [data-phase="dusk"]) .journey-landing { --field-label: #dfe3f0; --placeholder: #dfe3f0; --card-note: #dfe3f0; }
+/* bright grey skies: a little more shade behind the see-through header, so its white text stays readable */
+[data-theme="light"]:is([data-weather="overcast"], [data-weather="snow"], [data-weather="fog"], [data-weather="rain"], [data-weather="storm"]) .journey-stage::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(7,11,26,.4), transparent 45%); }
 /* the change of theme fades rather than flips (not on the first paint: the class is added after it) */
-.theme-fade body, .theme-fade .search-card, .theme-fade .field, .theme-fade .chip, .theme-fade .tabs button, .theme-fade .tab-link {
+.theme-fade body, .theme-fade .search-card, .theme-fade .field, .theme-fade .chip, .theme-fade .tabs button {
   transition: background-color .8s ease, color .8s ease, border-color .8s ease; }
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -93,9 +105,9 @@ button, input, select { font: inherit; color: inherit; }
 .brand .glm { width: 62px; }
 .brand-word { width: 136px; height: auto; }
 @media (min-width: 600px) { .brand .glm { width: 80px; } .brand-word { width: 172px; } }
-.footer-logo { display: inline-flex; flex-direction: column; align-items: center; gap: .5rem; margin: 0 0 .8rem; }
-.footer-logo .glm { width: 168px; }
-.footer-logo img { width: 210px; height: auto; }
+.footer-logo { display: inline-flex; align-items: center; gap: .7rem; margin: 0; }
+.footer-logo .glm { width: 72px; }
+.footer-logo img { width: 150px; height: auto; }
 .nav { margin-inline-start: auto; display: flex; align-items: center; gap: .25rem; }
 .nav a, .nav button, .nav select { text-decoration: none; background: transparent; border: 0; color: inherit; padding: .5rem .6rem; border-radius: 999px; font-size: .92rem; cursor: pointer; }
 .nav a:hover, .nav button:hover { background: rgba(255,255,255,.12); }
@@ -103,6 +115,12 @@ button, input, select { font: inherit; color: inherit; }
 .nav select { border: 1px solid rgba(255,255,255,.35); padding: .35rem .5rem; }
 .nav select option { color: var(--ink); }
 @media (min-width: 760px) { .nav .hide-sm { display: inline-block; } }
+@media (max-width: 389px) { /* small phones: the logo, the currency and the language side by side */
+  .site-header .bar { gap: .4rem; }
+  .brand .glm { width: 50px; }
+  .brand-word { width: 112px; }
+  .nav { gap: 0; }
+  .nav a { padding-inline: .4rem; } }
 
 /* ---------- page kicker (route and destination pages) ---------- */
 .kicker { text-transform: uppercase; letter-spacing: .28em; font-size: .72rem; color: var(--amber); margin: 0 0 1rem; }
@@ -117,20 +135,25 @@ button, input, select { font: inherit; color: inherit; }
   box-shadow: var(--glass-shadow); padding: .75rem; }
 @supports (backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px)) {
   .search-card { --glass: var(--glass-frost); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); }
-  /* over the home page's sky the glass is clearer */
-  .journey.is-live ~ .journey-landing .search-card { --glass: var(--glass-clear); --pane: var(--pane-clear); } }
+}
+/* On the home page the box is completely clear glass standing in the sea: nothing but its polished edges and a
+   black shadow. Only the controls on it are blurred. */
+.journey.is-live ~ .journey-landing .search-card, .coast-on .journey-landing .search-card { --pane: var(--pane-clear);
+  position: relative; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; border-color: rgba(255,255,255,.42);
+  box-shadow: 0 34px 60px -14px rgba(0,0,0,.8), 0 10px 26px rgba(0,0,0,.5), 0 0 0 1px rgba(0,0,0,.35),
+    inset 0 1px 0 rgba(255,255,255,.7), inset 0 0 0 1px rgba(255,255,255,.1), inset 0 -1px 0 rgba(255,255,255,.35); }
+.journey.is-live ~ .journey-landing :is(.check, .powered), .coast-on .journey-landing :is(.check, .powered) { color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.85), 0 0 10px rgba(0,0,0,.7); }
 /* every control is blurred glass too: frosted (day) or smoky (night) when off, navy (day) or gold (night) when on */
-/* category tabs and the Visa services link share one row, which scrolls sideways on narrow screens */
+/* the category buttons are one row, which scrolls sideways on narrow screens */
 .tab-row { display: flex; gap: .25rem; overflow-x: auto; scrollbar-width: none; margin: -.15rem 0 .5rem; }
 .tab-row::-webkit-scrollbar { display: none; }
 .tabs { display: flex; gap: .25rem; flex: none; }
-.tabs button, .tab-link, .chip, .swap { border: 1px solid var(--pane-edge); background: var(--pane, var(--pane-solid)); color: var(--ink);
+.tabs button, .chip, .swap { border: 1px solid var(--pane-edge); background: var(--pane, var(--pane-solid)); color: var(--ink);
   -webkit-backdrop-filter: blur(12px) saturate(1.3); backdrop-filter: blur(12px) saturate(1.3);
   box-shadow: var(--pane-shadow); }
-.tab-link { text-decoration: none; }
 .tab-ico { flex: none; opacity: .9; }
-.tabs button, .tab-link { flex: none; padding: .35rem .8rem; border-radius: 999px; font-weight: 600; font-size: .9rem; cursor: pointer; display: inline-flex; gap: .4rem; align-items: center; }
-.tabs button:hover, .tab-link:hover, .chip:hover, .swap:hover { background: var(--pane-hover); }
+.tabs button { flex: none; padding: .35rem .8rem; border-radius: 999px; font-weight: 600; font-size: .9rem; cursor: pointer; display: inline-flex; gap: .4rem; align-items: center; }
+.tabs button:hover, .chip:hover, .swap:hover { background: var(--pane-hover); }
 .tabs button[aria-selected="true"], .chip[aria-pressed="true"], .chip.on { background: var(--chip-on-bg); border-color: var(--chip-on-edge); color: var(--chip-on-ink);
   box-shadow: var(--chip-on-shadow); }
 .trip-types { display: flex; gap: .35rem; flex-wrap: wrap; margin-bottom: .5rem; }
@@ -140,13 +163,15 @@ button, input, select { font: inherit; color: inherit; }
   -webkit-backdrop-filter: blur(12px) saturate(1.3); backdrop-filter: blur(12px) saturate(1.3);
   box-shadow: var(--pane-shadow); }
 .field:focus-within { background: var(--field-focus); border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring); }
+/* every field is a layer of its own (its blurred glass): the one in use comes to the front, or its list would open behind the fields below it */
+.field:focus-within, .field:has(> .ac-list:not([hidden])), .field:has(> .popover:not([hidden])) { z-index: 6; }
 .field label, .field .lbl { display: block; font-size: .68rem; font-weight: 700; color: var(--field-label); text-transform: uppercase; letter-spacing: .06em; }
 [dir="rtl"] .field label, [dir="rtl"] .field .lbl { letter-spacing: 0; }
 .field input, .field select, .field .val { width: 100%; border: 0; outline: 0; background: transparent; color: var(--ink); padding: .1rem 0 0; font-size: .95rem; font-weight: 600; min-height: 1.4rem; }
 .field input::placeholder { color: var(--placeholder); opacity: 1; }
 .field .val { text-align: start; cursor: pointer; }
 .od { display: grid; grid-template-columns: 1fr; gap: .5rem; position: relative; }
-.swap { position: absolute; inset-inline-end: 12px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; cursor: pointer; z-index: 2; display: grid; place-items: center; }
+.swap { position: absolute; inset-inline-end: 12px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; cursor: pointer; z-index: 7; display: grid; place-items: center; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; border: 0; border-radius: 12px; padding: .9rem 1.4rem; font-weight: 700; cursor: pointer; text-decoration: none; }
 .btn-gold { background: linear-gradient(180deg, var(--gold), var(--gold-strong)); color: var(--night); box-shadow: 0 8px 20px -10px rgba(200,150,63,.9); }
 .btn-gold:hover { filter: brightness(1.05); }
@@ -174,6 +199,66 @@ button, input, select { font: inherit; color: inherit; }
   .fields.hotels:has(> [data-guests][hidden]):has(> [data-tour-pax][hidden]) { grid-template-columns: 2fr 1fr 1fr auto; }
   .search-btn { width: auto; min-width: 130px; }
   .legs .leg { grid-template-columns: 2fr 1fr auto; align-items: center; }
+}
+
+/* phones: two fields to a row, so the box is small and stays whole on the screen */
+@media (max-width: 759px) {
+  .search-card { --gap: .4rem; padding: .65rem; }
+  .search-card .tabs button { padding: .3rem .7rem; font-size: .86rem; }
+  .search-card :is(.tab-row, .trip-types) { margin-bottom: .4rem; }
+  .search-card .fields { gap: var(--gap); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .search-card .fields > :is(.od, .search-btn) { grid-column: 1 / -1; }
+  .search-card .od { gap: var(--gap); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* flights: the travellers and the search button share the last row; one way has no return date, so travellers move up to the departure */
+  .search-card .flights:not(:has(> [data-return][hidden])) > .search-btn { grid-column: auto; }
+  /* hotels, cars, tours: the place with the guests, then the two dates; cars have no guests, so the place takes the row */
+  .search-card .hotels > [data-ac], .search-card .hotels > :is([data-guests], [data-tour-pax]) { order: -1; }
+  .search-card .hotels:has(> [data-guests][hidden]):has(> [data-tour-pax][hidden]) > [data-ac] { grid-column: 1 / -1; }
+  .search-card .legs .leg { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: center; }
+  .search-card .legs .od { grid-column: 1 / -1; }
+  .search-card .field { padding-inline: .6rem; }
+  .search-card .field :is(input, select, .val) { font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .search-card .field label, .search-card .field .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .search-card [data-guests] select { -webkit-appearance: none; appearance: none; font-size: .84rem; }
+  .search-card .field select { padding-inline: 0; }
+  .search-card .chip { padding-inline: .6rem; font-size: .8rem; }
+  .search-card [data-flex-row] { flex-wrap: nowrap; }
+  .search-card [data-flex-row] .check { font-size: .82rem; white-space: nowrap; }
+  .search-card [data-flex-row] .powered { font-size: .72rem; white-space: nowrap; }
+  .search-btn { min-height: 44px; }
+  /* the swap button sits between From and To, which leave it room */
+  .search-card .swap { width: 26px; height: 26px; font-size: .8rem; inset-inline: calc(50% - 13px) auto; }
+  .search-card .swap::after { content: ""; position: absolute; inset: -9px -5px; }
+  .search-card .od:has(> .swap) > .field:first-child { padding-inline-end: 1rem; }
+  .search-card .od:has(> .swap) > .field:last-child { padding-inline-start: 1rem; }
+  /* lists and the travellers panel open across both columns, from whichever side their field is on */
+  .search-card .field > .ac-list, .search-card .field > .popover { inset-inline: -1px auto; width: calc(200% + var(--gap) + 4px); }
+  .search-card .field:last-child > .ac-list, .search-card .apply > .field:nth-child(2) > .ac-list,
+  .search-card .flights:has(> [data-return][hidden]) > .field > .popover { inset-inline: auto -1px; }
+  .search-card .hotels:has(> [data-guests][hidden]):has(> [data-tour-pax][hidden]) > .field > .ac-list { width: calc(100% + 2px); }
+}
+@media (max-width: 389px) {
+  .search-card .tabs button { padding-inline: .55rem; font-size: .82rem; gap: .3rem; }
+  .search-card .field label, .search-card .field .lbl { font-size: .62rem; letter-spacing: .03em; }
+  .search-card [data-flex-row] { gap: .4rem; }
+  .search-card [data-flex-row] .check { font-size: .76rem; }
+  .search-card [data-flex-row] .powered { font-size: .66rem; }
+}
+@media (max-width: 345px) { .search-card [data-flex-row] { flex-wrap: wrap; gap: .1rem .5rem; } }
+
+/* the Visa and General services panels: small glass cards that open a service */
+.svc-grid { display: grid; gap: .4rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.svc-tile { display: grid; align-content: center; gap: .1rem; min-height: 46px; padding: .45rem .75rem; border-radius: 10px; border: 1px solid var(--pane-edge); background: var(--pane, var(--pane-solid)); box-shadow: var(--pane-shadow);
+  -webkit-backdrop-filter: blur(12px) saturate(1.3); backdrop-filter: blur(12px) saturate(1.3); text-decoration: none; color: var(--ink); }
+.svc-tile:hover { background: var(--pane-hover); }
+.svc-tile strong { font-size: .9rem; line-height: 1.25; }
+.svc-tile small { display: none; font-size: .76rem; line-height: 1.35; color: var(--field-label); }
+.svc-tile:only-child { grid-column: 1 / -1; }
+@media (min-width: 760px) {
+  .svc-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .svc-tile small { display: block; }
+  .svc-tile:only-child { grid-column: auto; }
+  .fields.apply { grid-template-columns: 1.4fr 1.4fr 1fr 1fr auto; }
 }
 
 /* autocomplete + popovers */
@@ -270,14 +355,50 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .leg-tabs { display: flex; gap: .4rem; margin-bottom: .75rem; flex-wrap: wrap; }
 
 /* ---------- footer ---------- */
-.site-footer { position: relative; z-index: 2; background: var(--night); color: #cfd3df; padding-block: 3rem 2rem; margin-top: 2rem; font-size: .92rem; border-top: 1px solid var(--line); }
-.site-footer h3 { color: #fff; font-family: var(--font-display); font-weight: 500; font-size: 1.15rem; margin: 0 0 .6rem; }
-.site-footer .cols { display: grid; gap: 2rem; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
-.site-footer a { color: #fff; text-decoration: none; }
+.site-footer { position: relative; z-index: 2; background: var(--night); color: #cfd3df; padding-block: 1.5rem 1.1rem; margin-top: 2rem; font-size: .88rem; border-top: 1px solid var(--line); --foot-ink: #fff; --foot-line: rgba(255,255,255,.14); }
+.site-footer h3 { color: var(--foot-ink); font-family: var(--font-display); font-weight: 500; font-size: 1.05rem; margin: 0; }
+.site-footer .cols { display: grid; gap: 1rem 1.5rem; grid-template-columns: 1fr 1fr; align-items: start; }
+.site-footer .foot-brand { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1.5rem; }
+.site-footer .company { margin: 0 0 .3rem; font-size: .82rem; }
+.site-footer a { color: var(--foot-ink); text-decoration: none; }
 .site-footer a:hover { text-decoration: underline; }
-.site-footer ul { list-style: none; padding: 0; margin: 0; display: grid; gap: .3rem; }
-.site-footer .disclosure { border-top: 1px solid rgba(255,255,255,.12); margin-top: 2rem; padding-top: 1.25rem; font-size: .82rem; opacity: .8; }
-.phone { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+.site-footer ul { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .15rem 1.1rem; }
+.phone { direction: ltr; unicode-bidi: isolate; white-space: nowrap; }
+.site-footer .legal { border-top: 1px solid var(--foot-line); margin: .9rem 0 0; padding-top: .7rem; font-size: .76rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 1.5rem; }
+@media (max-width: 979px) { .site-footer .legal { padding-inline-end: 60px; } } /* clear of the WhatsApp button */
+@media (min-width: 980px) {
+  .site-footer .cols { grid-template-columns: auto 1fr 1.35fr; align-items: center; gap: 2.5rem; }
+  .site-footer .foot-brand { grid-column: auto; }
+  .site-footer .legal { padding-inline-end: 40px; } }
+@media (max-width: 599px) { /* short, so the search box stays on the screen with it at the end of the home page */
+  .site-footer { padding-block: 1rem .8rem; }
+  .site-footer .cols { gap: .5rem 1rem; }
+  .site-footer .footer-logo .glm { width: 46px; }
+  .site-footer .footer-logo img { width: 108px; }
+  .site-footer h3 { font-size: .95rem; line-height: 1.3; }
+  .site-footer .company { font-size: .72rem; line-height: 1.3; margin-bottom: .15rem; }
+  .site-footer .phone { font-size: .8rem; line-height: 1.4; }
+  .site-footer .legal { margin-top: .5rem; padding-top: .45rem; font-size: .7rem; line-height: 1.35; gap: .1rem .9rem; justify-content: flex-start; } }
+/* home page: the footer is the shore. Its sand is the end of the sea picture (scripts/coast.ts); the plain colour is the fallback. */
+.site-footer.shore { margin-top: 0; border-top: 0; background: #c6ab8b; color: #2b2118; --foot-ink: #1a130c; --foot-line: rgba(43,33,24,.28); padding-top: .6rem; }
+.footer-logo.on-light { display: none; }
+[data-theme="light"] .shore .footer-logo.on-light { display: inline-flex; }
+[data-theme="light"] .shore .footer-logo.on-dark { display: none; }
+[data-theme="dark"] .site-footer.shore { background: #1f1c29; color: #dcdeea; --foot-ink: #fff; --foot-line: rgba(255,255,255,.18); }
+.coast-on .site-footer.shore, .coast-on[data-theme="dark"] .site-footer.shore { background: none; }
+
+/* ---------- home: the sea (components/Coast.astro) ---------- */
+/* its height is set by scripts/coast.ts, so that the page ends with the whole search box on the screen */
+.coast { position: relative; z-index: 1; min-height: clamp(40px, 100vh - 420px, 640px); background: linear-gradient(180deg, var(--paper), #cfd6da 14%, #22494a 15%, #38796a 80%, #c6ab8b 90%); }
+[data-theme="dark"] .coast { background: linear-gradient(180deg, var(--paper), #40384a 14%, #0a1322 15%, #17323d 80%, #1f1c29 90%); }
+.coast-canvas { position: absolute; inset-inline: 0; top: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .6s; pointer-events: none; }
+.coast-on .coast-canvas { opacity: 1; }
+.coast-on .coast, .coast-on[data-theme="dark"] .coast { background: none; }
+.coast-on .journey ~ .journey-landing { background: none; }
+.coast-body { position: relative; z-index: 1; }
+.coast-body:has(.block) { padding-block: 110px 150px; }
+.coast-body .block { padding-block: .75rem; }
+
 .wa { position: fixed; inset-inline-end: 16px; bottom: 16px; z-index: 40; width: 52px; height: 52px; border-radius: 50%; background: #1f9d57; color: #fff; display: grid; place-items: center; box-shadow: var(--shadow); }
 .wa svg { width: 26px; height: 26px; }
 
@@ -302,7 +423,7 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .visa .muted-note { color: var(--muted); font-size: .9rem; }
 .check-box { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.2rem; margin-top: 1rem; }
 .check-box h2 { font-size: 1.05rem; margin: 0 0 .3rem; }
-.visa-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.2rem; box-shadow: var(--shadow); }
+.visa-card { scroll-margin-top: 84px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.2rem; box-shadow: var(--shadow); }
 .visa-card form { display: grid; gap: .75rem; }
 .visa-card .services { border: 0; padding: 0; margin: 0; display: grid; gap: .5rem; }
 .visa-card .services legend { font-weight: 700; margin-bottom: .4rem; }
@@ -350,9 +471,27 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .vc-result dd { margin: 0; font-weight: 600; }
 .vc-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .btn.wide { width: 100%; }
-.visa-promo { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; background: var(--promo-bg); color: #fff; border: 1px solid var(--promo-line); border-radius: var(--radius); padding: 1.25rem 1.4rem; text-decoration: none; }
-.visa-promo > span:first-child { display: grid; gap: .3rem; max-width: 60ch; }
-.visa-promo strong { font-size: 1.15rem; color: var(--gold); }
+/* pages reached from the Visa and General services buttons */
+.switch { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 1.4rem; }
+.switch .chip { text-decoration: none; padding: .45rem 1rem; font-weight: 600; font-size: .92rem; background: var(--card); border-color: var(--line); }
+.switch .chip.on { background: var(--sel); color: var(--sel-ink); border-color: transparent; }
+.apply-steps { display: flex; gap: .4rem; list-style: none; padding: 0; margin: 0 0 1rem; font-size: .84rem; font-weight: 600; color: var(--muted); }
+.apply-steps li { flex: 1; border-top: 3px solid var(--line); padding-top: .4rem; }
+.apply-steps li.on { border-color: var(--gold); color: var(--ink); }
+.visa-card .step { display: grid; gap: .75rem; border: 0; padding: 0; margin: 0; min-width: 0; }
+.visa-card .step > h2, .traveller h3 { font-size: 1.05rem; margin: 0; }
+.visa-card .step-btns { display: flex; gap: .5rem; }
+.visa-card .step-btns .btn { flex: 1; }
+.visa-card .step-btns .btn-ghost { flex: none; }
+.traveller { display: grid; gap: .5rem; border: 1px solid var(--line); border-radius: 12px; padding: .8rem; }
+.apply-sum { margin: 0; display: grid; gap: .35rem; background: var(--paper); border-radius: 12px; padding: .8rem 1rem; font-size: .92rem; }
+.apply-sum div { display: flex; gap: .75rem; justify-content: space-between; }
+.apply-sum dt { color: var(--muted); }
+.apply-sum dd { margin: 0; font-weight: 600; text-align: end; }
+.svc .docs { white-space: pre-line; }
+.service-list { display: grid; gap: .75rem; }
+.service-list .svc { text-decoration: none; font: inherit; color: inherit; text-align: start; background: var(--card); width: 100%; }
+.service-list .svc:hover { border-color: var(--accent); }
 
 /* ---------- home page opening in space (components/Journey.astro, scripts/journey.ts, scripts/space-scene.ts) ---------- */
 /* Without JS, with reduced motion or Data Saver: a still banner with the title; the search box overlaps its foot. */
@@ -374,7 +513,7 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .journey-landing { position: relative; z-index: 6; background: var(--paper); display: flow-root; }
 
 /* Live: the film. One screen of scrolling per chapter, then half a screen for the landing. */
-.journey.is-live { height: calc((var(--screens) + 1.5) * 100vh); height: calc((var(--screens) + 1.5) * 100svh); }
+.journey.is-live { height: calc((var(--screens) + 1.25) * 100vh); height: calc((var(--screens) + 1.25) * 100svh); }
 .journey.is-live .journey-pin { position: sticky; top: 0; height: 100vh; height: 100svh; min-height: 0; }
 .journey.is-live .journey-cap, .journey.is-live .journey-hint, .journey.is-live .journey-progress { display: block; }
 .journey-intro, .journey-cap, .journey-hint, .journey-progress { transition: opacity .5s ease, transform .5s ease; }
@@ -401,35 +540,6 @@ section.block { padding-block: clamp(2.5rem, 6vw, 4.5rem); }
   background: linear-gradient(180deg, transparent 0, transparent calc(var(--reveal, 0px) - 90px), var(--paper) var(--reveal, 0px)); }
 .journey.is-live ~ .journey-landing .search-wrap { margin-top: -64px; }
 /* Screens held upright play the portrait film (m); caption titles follow the film shown */
-/* ---------- home: the search box's top edge is a runway ---------- */
-.journey-landing { --strip: 40px; }
-/* the runway: only the top strip of the search box */
-.journey-landing .search-card { position: relative; z-index: 1; padding-top: calc(var(--strip) + .9rem); }
-.journey-landing .search-card::before, .journey-landing .search-card::after { content: ""; position: absolute; inset-inline: 0; top: 0; pointer-events: none; }
-.journey-landing .search-card::before { height: var(--strip); border-radius: calc(var(--radius) + 4px) calc(var(--radius) + 4px) 0 0;
-  background:
-    /* edge lights */
-    radial-gradient(circle, #fff6d8 0 1.4px, rgba(255,204,102,.55) 2.4px, transparent 4.5px) 18px 0 / 34px 8px repeat-x,
-    radial-gradient(circle, #fff6d8 0 1.4px, rgba(255,204,102,.55) 2.4px, transparent 4.5px) 18px 100% / 34px 8px repeat-x,
-    /* side stripes */
-    linear-gradient(rgba(246,243,236,.9), rgba(246,243,236,.9)) 0 8px / 100% 2px no-repeat,
-    linear-gradient(rgba(246,243,236,.9), rgba(246,243,236,.9)) 0 calc(100% - 8px) / 100% 2px no-repeat,
-    /* centre line */
-    linear-gradient(90deg, rgba(246,243,236,.85) 0 34px, transparent 34px 66px) 70px 50% / 66px 3px repeat-x,
-    /* asphalt grain */
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
-    linear-gradient(180deg, #30343c, #22252b); }
-/* threshold markings at both ends, aiming points a little way in */
-.journey-landing .search-card::after { top: 13px; height: calc(var(--strip) - 26px);
-  background:
-    repeating-linear-gradient(180deg, rgba(246,243,236,.9) 0 2px, transparent 2px 4.5px) 12px 0 / 26px 100% no-repeat,
-    repeating-linear-gradient(180deg, rgba(246,243,236,.9) 0 2px, transparent 2px 4.5px) calc(100% - 12px) 0 / 26px 100% no-repeat,
-    linear-gradient(rgba(246,243,236,.85), rgba(246,243,236,.85)) 16% 0 / 44px 3px no-repeat,
-    linear-gradient(rgba(246,243,236,.85), rgba(246,243,236,.85)) 16% 100% / 44px 3px no-repeat,
-    linear-gradient(rgba(246,243,236,.85), rgba(246,243,236,.85)) 84% 0 / 44px 3px no-repeat,
-    linear-gradient(rgba(246,243,236,.85), rgba(246,243,236,.85)) 84% 100% / 44px 3px no-repeat; }
-.journey-landing .search-card > * { position: relative; z-index: 1; }
-@media (min-width: 760px) { .journey-landing { --strip: 50px; } }
 @media (prefers-reduced-motion: reduce) { .journey-hint span { animation: none; } }
 
 /* no partner for this category yet: hand the request to the team on WhatsApp */

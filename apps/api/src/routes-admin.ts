@@ -14,7 +14,7 @@ import {
   setSecret, SettingsSchema, updateConnectorDefinition, validateConnectorInput, type ConnectorRow, type ContentKey,
 } from './repo';
 import { allowPrivate, makeContext, rateLimitAllow, writeProviderLogs } from './search';
-import { decryptSecret, encryptSecret, hashIp, hashPassword, randomToken, sha256Hex, shortId, timingSafeEqual, verifyPassword } from './security';
+import { decryptSecret, encryptSecret, hashIp, hashPassword, randomToken, sha256Hex, shortId, timingSafeEqual, verifyPassword, visaTravellersAad } from './security';
 import { SearchInput } from './routes-public';
 import { salesRoutes } from './routes-sales';
 import { deleteAppSecret, setAppSecret, TAMREER_SECRETS, tamreerCheck, tamreerHints, tamreerSignIn } from './tamreer';
@@ -197,7 +197,9 @@ adminRoutes.get('/connectors', async (c) => {
   const stats = await app.db.all<{ connector_id: string; calls: number; errors: number; avg_ms: number }>(
     'SELECT connector_id, COUNT(*) AS calls, SUM(CASE WHEN error IS NOT NULL OR status>=400 THEN 1 ELSE 0 END) AS errors, AVG(duration_ms) AS avg_ms FROM provider_logs WHERE created_at>? GROUP BY connector_id', since);
   const byId = Object.fromEntries(stats.map((s) => [s.connector_id, s]));
-  return c.json({ connectors: rows.map((r) => ({ ...publicConnector(r), stats24h: byId[r.id] ?? { calls: 0, errors: 0, avg_ms: null } })) });
+  const saved = await app.db.all<{ connector_id: string; name: string; hint: string; updated_at: number }>('SELECT connector_id, name, hint, updated_at FROM secrets ORDER BY name');
+  const hints = (id: string) => saved.filter((s) => s.connector_id === id).map(({ name, hint, updated_at }) => ({ name, hint, updated_at }));
+  return c.json({ connectors: rows.map((r) => ({ ...publicConnector(r, hints(r.id)), stats24h: byId[r.id] ?? { calls: 0, errors: 0, avg_ms: null } })) });
 });
 
 adminRoutes.get('/connectors/:id', async (c) => {
@@ -529,7 +531,7 @@ const VISA_STATUSES = ['new', 'contacted', 'in_progress', 'done', 'cancelled'] a
 adminRoutes.get('/visa-requests', async (c) => {
   const p = z.object({ status: z.enum(VISA_STATUSES).optional() }).safeParse(c.req.query());
   if (!p.success) return c.json({ error: 'Invalid query' }, 400);
-  const rows = await c.get('app').db.all(`SELECT id, reference, service_id, service_name, name, phone, iqama_masked, nationality, duration_months, travel_date, notes, locale, status, team_note, created_at, updated_at FROM visa_requests ${p.data.status ? 'WHERE status=?' : ''} ORDER BY created_at DESC LIMIT 300`, ...(p.data.status ? [p.data.status] : []));
+  const rows = await c.get('app').db.all(`SELECT id, reference, service_id, service_name, name, phone, iqama_masked, nationality, duration_months, travel_date, notes, locale, status, team_note, created_at, updated_at, kind, destination, departure_date, email, travellers_count, travellers_enc IS NOT NULL AS has_travellers FROM visa_requests ${p.data.status ? 'WHERE status=?' : ''} ORDER BY created_at DESC LIMIT 300`, ...(p.data.status ? [p.data.status] : []));
   return c.json({ requests: rows });
 });
 
@@ -542,6 +544,17 @@ adminRoutes.put('/visa-requests/:id', role('manager'), async (c) => {
   if (!r.changes) return c.json({ error: 'Request not found' }, 404);
   await audit(app.db, c.get('user'), 'visa_request.updated', 'visa_request', id, { status: p.data.status });
   return c.json({ ok: true });
+});
+
+/** The travellers on a global visa application (names, birth dates, passport expiry dates). Each look is logged. */
+adminRoutes.get('/visa-requests/:id/travellers', role('manager'), async (c) => {
+  const app = c.get('app');
+  const id = c.req.param('id')!;
+  const r = await app.db.first<{ travellers_enc: string | null }>('SELECT travellers_enc FROM visa_requests WHERE id=?', id);
+  if (!r?.travellers_enc) return c.json({ error: r ? 'The travellers\' details have been erased' : 'Request not found' }, 404);
+  await audit(app.db, c.get('user'), 'visa_request.travellers_viewed', 'visa_request', id, null);
+  c.header('cache-control', 'no-store');
+  return c.json({ travellers: JSON.parse(await decryptSecret(r.travellers_enc, app.env.ENCRYPTION_KEY, visaTravellersAad(id))) });
 });
 
 /** Personal data: delete a request once it is no longer needed. */
@@ -671,10 +684,20 @@ ContentValidators.own_fares = OwnFaresSchema;
 ContentValidators.visa_setup = VisaSetupSchema.superRefine((v, ctx) => {
   const ids = v.services.map((x) => x.id);
   if (new Set(ids).size !== ids.length) ctx.addIssue({ code: 'custom', path: ['services'], message: 'Each service needs a different ID' });
+  for (const [path, list] of [[['global', 'products'], v.global.products], [['general'], v.general]] as [string[], { id: string; active: boolean; name: { en: string } }[]][]) {
+    if (new Set(list.map((x) => x.id)).size !== list.length) ctx.addIssue({ code: 'custom', path, message: 'Each entry needs a different ID' });
+    list.forEach((x, i) => { if (x.active && !x.name.en.trim()) ctx.addIssue({ code: 'custom', path: [...path, i, 'name'], message: 'Add the English name' }); });
+  }
+  v.general.forEach((g, i) => { if (g.opens === 'link' && !g.link) ctx.addIssue({ code: 'custom', path: ['general', i, 'link'], message: 'Add the link this service opens' }); });
 });
 ContentValidators.seo = z.object({ siteName: z.string().max(100), defaultTitle: localized, defaultDescription: localized });
 
-adminRoutes.get('/content', async (c) => c.json(await getAllContent(c.get('app').db)));
+adminRoutes.get('/content', async (c) => {
+  const all = await getAllContent(c.get('app').db);
+  // a setup saved by an earlier version gets the settings added since
+  const visa = VisaSetupSchema.safeParse(all.visa_setup);
+  return c.json(visa.success ? { ...all, visa_setup: visa.data } : all);
+});
 
 adminRoutes.put('/content/:key', role('manager'), async (c) => {
   const app = c.get('app');

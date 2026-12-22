@@ -250,7 +250,16 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 .option-grid .option p, .option-grid .option ul { margin: 0; }
 .option-grid .option ul { padding-inline-start: 1.1rem; }
 .option-grid .option .b { margin-top: auto; align-self: flex-start; }
-.hotel-apis h2 { margin-top: 1.2rem; }
+.hotel-apis h2, .partners h2 { margin: 1.4rem 0 .2rem; }
+.partners .option-grid { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); margin-top: .6rem; }
+.partners .option .foot { margin-top: auto; padding-top: .4rem; }
+.partners .partner-state { padding-top: .3rem; }
+.partners .connect { border-top: 1px solid var(--line); padding-top: .7rem; margin-top: .3rem; }
+.partners .chip { font-family: inherit; }
+.partners a.chip { text-decoration: none; font-size: .85rem; padding: .25rem .6rem; }
+.cat-chips { margin: .6rem 0; }
+.cat-chips .chip { font-size: .85rem; padding: .35rem .8rem; }
+.chip.on { background: var(--navy, #0e1735); color: #fff; border-color: transparent; }
 
 /* ---------- sales, bookings, invoices, accounting ---------- */
 .kpi-group { margin-bottom: .8rem; }

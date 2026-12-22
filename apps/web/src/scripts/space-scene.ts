@@ -1,9 +1,9 @@
 /**
  * The home page's space scene: a close-up of the Earth as the visitor scrolls (driven by
  * scripts/journey.ts). The Sun rises over its edge, swings round to light Arabia, and the camera
- * dives down through the atmosphere and the clouds to the ground by the runway, looking up into a
- * sky with clouds: blue by day; by night the Sun sets during the dive into a starry sky. Drawn live with WebGL2 by
- * one shader (space-shader.ts), so it stays sharp at every screen size and pixel density.
+ * dives down through the atmosphere and the clouds to the sea, looking up into a
+ * sky that matches the visitor's own: the Sun as high as it is there now, the same weather, and at
+ * night the Moon in today's phase. Drawn live with WebGL2 by one shader (space-shader.ts), so it stays sharp at every screen size and pixel density.
  *
  * Keeping it fast:
  * - it draws when the scroll position changes, easing towards it, and otherwise about 30 times a
@@ -17,9 +17,11 @@
  * Maps (public/space/v1/, made by tools/make-space-assets.py): Earth day, night lights and clouds
  * from Solar System Scope (CC BY 4.0, based on NASA data).
  */
-import { VERTEX, FRAGMENT } from './space-shader';
+import { VERTEX, FRAGMENT, PUFFS } from './space-shader';
+import { airOf, type Air, type Sky } from './sky';
 
 type V3 = [number, number, number];
+type V4 = [number, number, number, number];
 type Keys = Array<[t: number, value: number]>;
 
 const DEG = Math.PI / 180;
@@ -33,12 +35,16 @@ const MAX_PIXELS = 3840 * 2160;
 const SPIN_RATE = 1.5;
 /** While only the spin moves the picture, draw at most this often (ms): it moves too slowly to need more. */
 const IDLE_FRAME = 33;
-/** How fast the low clouds drift, in Earth radii per second (a gentle breeze; they also slowly change shape). */
+/** How fast the low clouds drift in a 4 m/s breeze, in Earth radii per second (they also slowly change shape). */
 const WIND: [number, number] = [0.8e-5, 0.3e-5];
+/** Height of the low clouds, in Earth radii (CLOUD_ALT in the shader). */
+const CLOUD_ALT = 0.0004;
+/** The clouds seen from below are drawn at this many pixels at most, and while only the wind moves them, this often (ms). */
+const PUFF_PIXELS = { mouse: 640_000, touch: 320_000 }, PUFF_FRAME = 95;
 
 // ---------- the story, as keyframes over the scroll (0 = top, 1 = end of the last chapter) ----------
 // Camera height above the ground, as log10 of Earth radii: from space, down through the clouds
-// (about 2.5 km up) to the ground by the runway, about 16 m up.
+// (about 2.5 km up) to the shore, about 16 m up.
 // x: Earth's centre across the screen, as a share of half the screen width; top: the highest point
 // of the Earth (the horizon, once close), as a share of half the screen height. At the end the
 // horizon is below the bottom of the screen: the camera looks up into the night sky.
@@ -59,13 +65,19 @@ const LAT: Keys = [[0, -14], [0.25, -2], [0.47, 14], [0.74, 24.7]];
 const ROLL: Keys = [[0, -8], [0.74, -18]];
 // The Sun: first just behind the edge of the Earth (sunrise), measured in Earth's apparent radius,
 // then swinging round to light the face of the Earth, measured in degrees from straight behind it.
-// By day it ends about 38° above the horizon, ahead and to the left, out of the picture. By night
-// (the visitor's own time, see setNight) it sets again during the dive: the camera comes down
-// through dusk into the night over Riyadh, with the Sun about 50° below the horizon at the end.
+// It ends ahead and to the left, out of the picture, as high as the Sun is where the visitor is now:
+// the two tracks end 38° above the horizon (day) and 48° below it (night, setting during the dive),
+// and any other height is a blend of them (see sunBlend).
 const SUN_EDGE: Keys = [[0, 0.993], [0.1, 1.1], [0.23, 2.2]];
 const SUN_ANGLE_DAY: Keys = [[0.21, 20], [0.34, 62], [0.45, 100], [0.6, 118], [0.74, 128]];
 const SUN_ANGLE_NIGHT: Keys = [[0.21, 20], [0.34, 62], [0.45, 100], [0.58, 112], [0.7, 88], [0.8, 58], [0.9, 42]];
 const SUN_AROUND: Keys = [[0, 0], [0.15, -10], [0.3, -70], [0.45, -90], [0.74, -60]];
+/** Share of the night track that ends with the Sun this many degrees above the horizon. */
+const sunBlend = (height: number) => (38 - Math.min(60, Math.max(-48, height))) / 86;
+/** The Moon at the end of the dive: x as a share of half the screen; y from the top of the screen, as a share of its
+ *  height, once the picture has slid up behind the search box; radius in units of half the screen's shorter side.
+ *  Chosen for the picture (bigger than the real one, always up at night); its shape is the real phase of the day. */
+const MOON = { wide: { x: 0.56, y: 0.2, r: 0.1 }, tall: { x: 0.5, y: 0.23, r: 0.15 } };
 const EXPOSURE: Keys = [[0, 1.15], [0.27, 1], [1, 1]];
 
 /** Smooth curve through keyframes (Hermite, with Catmull-Rom tangents; flat at both ends). */
@@ -119,11 +131,21 @@ function rotY(a: number): Float32Array {
 interface Frame {
   earth: V3; earthRot: Float32Array; cloudShift: number;
   sun: V3; sunVis: number; sunScreen: V3;
-  starRot: Float32Array; exposure: number;
+  starRot: Float32Array; exposure: number; moonAt: V3;
+}
+
+/**
+ * How the Moon stands: its lit edge leans down towards the Sun, more so near the equator, and south of
+ * it the whole Moon is upside down. So a young Moon is lit on the right in London, on the left in Sydney.
+ */
+function moonOf(m: Sky['moon'] = { angle: 180, lit: 1, lat: 51.5 }): { lit: number; turn: V4 } {
+  const e = m.angle * DEG, lean = Math.min(75, Math.max(15, (90 - Math.abs(m.lat)) * 0.6)) * Math.sin(e);
+  const turn = (m.lat < 0 ? 180 + lean : -lean) * DEG;
+  return { lit: m.lit, turn: [Math.cos(turn), Math.sin(turn), Math.sin(e), -Math.cos(e)] };
 }
 
 /** Everything the shader needs for scroll position t on a screen of aspect ratio w/h. */
-function frameAt(t: number, aspect: number, spin = 0, night = 0): Frame {
+function frameAt(t: number, aspect: number, spin = 0, night = 0, slide = 0): Frame {
   const halfW = Math.max(aspect, 1), halfH = Math.max(1 / aspect, 1);
   const wide = smooth(0.8, 1.25, aspect);
   const mix = (a: Keys, b: Keys) => track(b, t) + (track(a, t) - track(b, t)) * wide;
@@ -160,10 +182,35 @@ function frameAt(t: number, aspect: number, spin = 0, night = 0): Frame {
     sunScreen = [px, py, 1 - smooth(-0.1, 0.4, off)];
   }
 
+  // the Moon stands still in the sky: it comes down into the picture as the camera tilts up
+  const m = (k: 'x' | 'y' | 'r') => MOON.tall[k] + (MOON.wide[k] - MOON.tall[k]) * wide;
+  const end = (k: Keys) => k[k.length - 1][1], topAtEnd = (end(TALL.top) + (end(WIDE.top) - end(TALL.top)) * wide) * halfH;
+  const moonAt: V3 = [m('x') * halfW, (1 - 2 * (m('y') + slide)) * halfH + top - topAtEnd, m('r')];
+
   return {
-    earth, earthRot, cloudShift: -0.012 * t - spin * 0.00004, sun, sunVis, sunScreen,
+    moonAt, earth, earthRot, cloudShift: -0.012 * t - spin * 0.00004, sun, sunVis, sunScreen,
     starRot: rotY(t * 14 * DEG), exposure: track(EXPOSURE, t),
   };
+}
+
+// ---------- shooting stars ----------
+/** A shooting star: where it starts (shares of the visible sky), its slope, its length, and how long it lasts, in seconds. */
+interface Meteor { x: number; y: number; down: number; to: number; run: number; lasts: number; age: number }
+/** For testing: ?meteor=0..1 holds one that far along its way. */
+const HOLD_METEOR = typeof location === 'undefined' ? null : /[?&]meteor=(0?\.\d+)/.exec(location.search);
+
+function newMeteor(): Meteor {
+  const to = Math.random() < 0.5 ? -1 : 1, lasts = 0.7 + 0.7 * Math.random();
+  // it crosses the middle of the screen's width rather than leaving it
+  return { x: to > 0 ? 0.08 + 0.45 * Math.random() : 0.47 + 0.45 * Math.random(), y: 0.12 + 0.16 * Math.random(), down: 0.25 + 0.4 * Math.random(), to, run: 0.5 + 0.45 * Math.random(), lasts, age: HOLD_METEOR ? Number(HOLD_METEOR[1]) * lasts : 0 };
+}
+
+/** The streak on screen now: its head, the end of its tail, and its brightness. */
+function meteorAt(m: Meteor, aspect: number, slide: number): { line: V4; glow: number } {
+  const halfW = Math.max(aspect, 1), halfH = Math.max(1 / aspect, 1), t = m.age / m.lasts;
+  const long = Math.hypot(1, m.down), x0 = (2 * m.x - 1) * halfW, y0 = (1 - 2 * (m.y + slide)) * halfH;
+  const at = (s: number): [number, number] => [x0 + (m.to * m.run * s) / long, y0 - (m.down * m.run * s) / long];
+  return { line: [...at(t), ...at(Math.max(0, t - 0.42))] as V4, glow: smooth(0, 0.12, t) * (1 - smooth(0.6, 1, t)) };
 }
 
 // ---------- textures ----------
@@ -177,16 +224,19 @@ export interface SpaceOptions {
   onReady?: () => void;
   /** Load the sharpest maps the device can hold, whatever the screen (used to make the still images). */
   best?: boolean;
-  /** End the dive in the night sky rather than the day sky. */
-  night?: boolean;
+  /** The sky at the end of the dive (default: day, a few clouds). */
+  sky?: Sky;
+  /** How far the picture slides up at the end, as a share of its height (places the Moon clear of the header). */
+  slide?: number;
 }
 
 export interface SpaceScene {
   /** Scroll position through the story, 0..1. The picture eases towards it. */
   setProgress(t: number, immediate?: boolean): void;
   setVisible(visible: boolean): void;
-  /** Day or night sky at the end of the dive; changes over a couple of seconds. */
-  setNight(night: boolean): void;
+  setSlide(share: number): void;
+  /** The Sun's height, the Moon and the weather at the end of the dive; changes over a couple of seconds. */
+  setSky(sky: Sky): void;
   /** Resolves when the sharpest maps chosen for this screen are in use. */
   sharp: Promise<void>;
 }
@@ -194,8 +244,8 @@ export interface SpaceScene {
 export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions = {}): SpaceScene | null {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!opts.best });
   if (!gl) return null;
-  const prog = program(gl);
-  if (!prog) return null;
+  const prog = program(gl, FRAGMENT), puffs = program(gl, PUFFS);
+  if (!prog || !puffs) return null;
   gl.useProgram(prog);
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
@@ -204,10 +254,33 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     res: u('uRes'), halfMin: u('uHalfMin'), f: u('uF'), earth: u('uEarth'), earthRot: u('uEarthRot'), cloudShift: u('uCloudShift'), wind: u('uWind'),
     sun: u('uSun'), sunVis: u('uSunVis'), sunScreen: u('uSunScreen'),
     starRot: u('uStarRot'), exposure: u('uExposure'),
+    air: u('uAir'), low: u('uLow'), time: u('uTime'), flash: u('uFlash'), slant: u('uSlant'), moon: u('uMoon'), moonTurn: u('uMoonTurn'), meteor: u('uMeteor'), meteorGlow: u('uMeteorGlow'),
   };
   const units: Record<MapName, number> = { day: 0, night: 1, clouds: 2 };
   gl.uniform1i(u('uDay'), 0); gl.uniform1i(u('uNight'), 1); gl.uniform1i(u('uClouds'), 2);
   gl.uniform1f(U.f, F);
+  // the clouds from below: a tile of random values to make them of, and the small picture they are drawn into
+  gl.uniform1i(u('uPuffs'), 4);
+  const P = Object.fromEntries(['uGrain', 'uRes', 'uHalfMin', 'uF', 'uBase', 'uCover', 'uChurn', 'uUp', 'uLight', 'uWind'].map((n) => [n, gl.getUniformLocation(puffs, n)]));
+  gl.useProgram(puffs);
+  gl.uniform1i(P.uGrain, 3);
+  gl.uniform1f(P.uF, F);
+  gl.useProgram(prog);
+  gl.activeTexture(gl.TEXTURE3);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, 256, 256, 0, gl.RG, gl.UNSIGNED_BYTE, grain());
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.activeTexture(gl.TEXTURE4);
+  const puffTex = gl.createTexture(), puffFbo = gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_2D, puffTex);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, puffFbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, puffTex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  let puffSize = [1, 1], puffDrawn = 0, puffKey = '';
+  const puffPixels = matchMedia('(pointer: coarse)').matches ? PUFF_PIXELS.touch : PUFF_PIXELS.mouse;
+
   const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
   const maxAniso = aniso ? Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number) : 0;
   const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
@@ -239,12 +312,17 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
   // ---------- drawing ----------
   let target = 0, shown = 0, visible = true, ready = false, raf = 0, last = 0, lastDraw = 0;
   let spin = 0;                          // degrees the Earth has turned since the scene started
-  let breeze = 0;                        // seconds the low clouds have drifted
-  let night = opts.night ? 1 : 0, nightTarget = night; // 0 day sky, 1 night sky
+  let breeze = 0;                        // how far the low clouds have drifted: seconds, times the wind
+  let clock = 0;                         // seconds of rain or snow
+  let night = sunBlend(opts.sky?.height ?? 38), nightTarget = night; // 0 the Sun 38° up, 1 deep night
+  let air = airOf(opts.sky?.weather ?? null), airTarget = air;
+  let moon = moonOf(opts.sky?.moon);
+  let meteor: Meteor | null = null, nextMeteor = 3 + 4 * Math.random();
+  let flash = 0, nextFlash = 4;          // lightning: brightness now, seconds to the next
   const spinning = !opts.best;           // the stills show the opening exactly
   let quality = 1;                       // steps down if frames take too long
   const slow: number[] = [];
-  let aspect = 1;
+  let aspect = 1, slide = opts.slide ?? 0;
 
   const size = () => {
     const r = canvas.getBoundingClientRect();
@@ -257,10 +335,41 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     aspect = r.width / Math.max(1, r.height);
   };
 
+  /** The clouds from below, into their own small picture; again only when the view or the weather has changed, or now and then. */
+  const drawPuffs = (fr: Frame) => {
+    const far = Math.hypot(...fr.earth), alt = far - 1;
+    if (alt >= CLOUD_ALT) { puffKey = ''; return; }
+    const w = canvas.width, h = canvas.height, k = Math.min(1, Math.sqrt((puffPixels * quality) / (w * h)));
+    const pw = Math.max(1, Math.round(w * k)), ph = Math.max(1, Math.round(h * k));
+    const key = `${shown.toFixed(4)} ${pw} ${ph} ${air.clouds.toFixed(3)} ${night.toFixed(3)}`, now = performance.now();
+    if (key === puffKey && now - puffDrawn < PUFF_FRAME) return;
+    puffKey = key; puffDrawn = now;
+    if (puffSize[0] !== pw || puffSize[1] !== ph) {
+      gl.activeTexture(gl.TEXTURE4);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, pw, ph, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      puffSize = [pw, ph];
+    }
+    gl.useProgram(puffs);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, puffFbo);
+    gl.viewport(0, 0, pw, ph);
+    gl.uniform2f(P.uRes, pw, ph);
+    gl.uniform1f(P.uHalfMin, Math.min(pw, ph) / 2);
+    gl.uniform1f(P.uBase, Math.max(0.02, 1 - alt / CLOUD_ALT));
+    gl.uniform1f(P.uCover, air.clouds);
+    gl.uniform1f(P.uChurn, (breeze * 0.004) % 256);
+    gl.uniform3f(P.uUp, -fr.earth[0] / far, -fr.earth[1] / far, -fr.earth[2] / far);
+    gl.uniform3fv(P.uLight, fr.sun);
+    gl.uniform2f(P.uWind, (WIND[0] / CLOUD_ALT) * breeze, (WIND[1] / CLOUD_ALT) * breeze);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.useProgram(prog);
+  };
+
   const draw = () => {
     const w = canvas.width, h = canvas.height;
+    const fr = frameAt(shown, aspect, spin, night, slide);
+    drawPuffs(fr);
     gl.viewport(0, 0, w, h);
-    const fr = frameAt(shown, aspect, spin, night);
     gl.uniform2f(U.res, w, h);
     gl.uniform1f(U.halfMin, Math.min(w, h) / 2);
     gl.uniform3fv(U.earth, fr.earth);
@@ -272,6 +381,18 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     gl.uniform3fv(U.sunScreen, fr.sunScreen);
     gl.uniformMatrix3fv(U.starRot, false, fr.starRot);
     gl.uniform1f(U.exposure, fr.exposure);
+    // the weather comes in as the camera nears the clouds; rain, snow and fog only below them
+    const low = smooth(0.86, 0.97, shown);
+    gl.uniform4f(U.air, 0.5 + (air.clouds - 0.5) * smooth(0.55, 0.7, shown), air.rain * low, air.snow * low, air.fog * low);
+    gl.uniform1f(U.low, low);
+    gl.uniform1f(U.time, clock % 3600);
+    gl.uniform1f(U.flash, flash * low);
+    gl.uniform1f(U.slant, 0.05 * air.wind);
+    gl.uniform4f(U.moon, fr.moonAt[0], fr.moonAt[1], fr.moonAt[2], moon.lit);
+    gl.uniform4fv(U.moonTurn, moon.turn);
+    const m = meteor && meteorAt(meteor, aspect, slide);
+    gl.uniform1f(U.meteorGlow, m ? m.glow * low * smooth(0.6, 0.95, night) : 0);
+    if (m) gl.uniform4fv(U.meteor, m.line);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
 
@@ -294,17 +415,30 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
     spin += rate * dt;
     // the spin stops as the camera comes down; from then on the low clouds drift instead
     const drift = spinning ? smooth(0.55, 0.65, shown) : 0;
-    breeze += drift * dt;
+    breeze += drift * dt * air.wind;
+    clock += drift * dt;
+    // lightning: one soft flash every 7 to 16 seconds, fading out (never a rapid flicker)
+    flash *= Math.exp(-dt / 0.3);
+    if (air.storm > 0.5 && shown > 0.86 && (nextFlash -= dt) <= 0) { flash = 0.6 + 0.4 * Math.random(); nextFlash = 7 + 9 * Math.random(); }
+    // shooting stars: one every 5 to 14 seconds, in the night sky at the end of the dive
+    if (meteor && !HOLD_METEOR && (meteor.age += dt) > meteor.lasts) meteor = null;
+    if (!meteor && shown > 0.9 && night > 0.8 && air.clouds < 0.85 && (HOLD_METEOR || (nextMeteor -= dt) <= 0)) { meteor = newMeteor(); nextMeteor = 5 + 9 * Math.random(); }
     const idling = rate > 0 || drift > 0;
-    // day turning to night, or back: over a couple of seconds
-    const fading = night !== nightTarget;
-    if (fading) { const gap = nightTarget - night; night = Math.abs(gap) < 0.002 ? nightTarget : night + gap * (1 - Math.exp(-dt / 0.8)); }
+    // the Sun's height or the weather changing: over a couple of seconds
+    const fading = night !== nightTarget || air !== airTarget;
+    if (air !== airTarget) {
+      const k = 1 - Math.exp(-dt / 0.8), next = { ...air };
+      let gap = 0;
+      for (const n of Object.keys(next) as (keyof Air)[]) { const g = airTarget[n] - next[n]; next[n] += g * k; gap = Math.max(gap, Math.abs(g)); }
+      air = gap < 0.004 ? airTarget : next;
+    }
+    if (night !== nightTarget) { const gap = nightTarget - night; night = Math.abs(gap) < 0.002 ? nightTarget : night + gap * (1 - Math.exp(-dt / 0.8)); }
     if (moving) {
       const gap = target - shown;
       shown = Math.abs(gap) < 1e-4 ? target : shown + gap * (1 - Math.exp(-dt / 0.12));
     }
     // only the slow spin or the clouds move: about 30 frames a second is plenty
-    if (moving || fading || (idling && now - lastDraw >= IDLE_FRAME)) { draw(); lastDraw = now; }
+    if (moving || fading || meteor || (idling && now - lastDraw >= IDLE_FRAME)) { draw(); lastDraw = now; }
     if (idling || fading || shown !== target) raf = requestAnimationFrame(tick);
     else last = 0;
   };
@@ -363,12 +497,31 @@ export function createSpaceScene(canvas: HTMLCanvasElement, opts: SpaceOptions =
       kick();
     },
     setVisible(v) { visible = v; last = 0; if (v) { if (ready) draw(); kick(); } },
-    setNight(n) { nightTarget = n ? 1 : 0; kick(); },
+    setSlide(share) { if (share !== slide) { slide = share; if (ready && visible) draw(); } },
+    setSky(s) {
+      nightTarget = sunBlend(s.height);
+      moon = moonOf(s.moon);
+      const a = airOf(s.weather);
+      if (JSON.stringify(a) !== JSON.stringify(airTarget)) airTarget = a;
+      kick();
+    },
     sharp: sharp.then(() => undefined, () => undefined),
   };
 }
 
-function program(gl: WebGL2RenderingContext): WebGLProgram | null {
+/** 256 × 256 random values, twice: the second set is the first moved by (37, 239) (see noise() in PUFFS). */
+function grain(): Uint8Array {
+  let seed = 11;
+  const one = Uint8Array.from({ length: 65536 }, () => { seed = (seed * 16807) % 2147483647; return (seed >> 8) & 255; });
+  const both = new Uint8Array(131072);
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+    both[(y * 256 + x) * 2] = one[y * 256 + x];
+    both[(y * 256 + x) * 2 + 1] = one[((y - 239) & 255) * 256 + ((x - 37) & 255)];
+  }
+  return both;
+}
+
+function program(gl: WebGL2RenderingContext, fragment: string): WebGLProgram | null {
   const shader = (type: number, src: string) => {
     const s = gl.createShader(type)!;
     gl.shaderSource(s, src);
@@ -376,7 +529,7 @@ function program(gl: WebGL2RenderingContext): WebGLProgram | null {
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { console.warn('space scene:', gl.getShaderInfoLog(s)); return null; }
     return s;
   };
-  const vs = shader(gl.VERTEX_SHADER, VERTEX), fs = shader(gl.FRAGMENT_SHADER, FRAGMENT);
+  const vs = shader(gl.VERTEX_SHADER, VERTEX), fs = shader(gl.FRAGMENT_SHADER, fragment);
   if (!vs || !fs) return null;
   const p = gl.createProgram()!;
   gl.attachShader(p, vs); gl.attachShader(p, fs);

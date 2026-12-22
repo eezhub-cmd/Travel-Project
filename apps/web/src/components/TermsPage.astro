@@ -20,7 +20,7 @@ const en = [
   ['Passenger details', 'Enter names exactly as they appear in each passport. You are responsible for valid passports, visas and any health or entry requirements for every country on your trip.'],
   ['Changes, cancellations and refunds', 'Changes and refunds follow the fare rules shown at checkout and on your booking page, including any airline penalty. Contact us with your booking reference to ask for a change or cancellation. Refunds are paid back to the card you used.'],
   ['Your e-ticket and invoice', 'Your booking page and confirmation email show your airline reference and e-ticket numbers. Your invoice is available on your booking page.'],
-  ['Your personal data', 'We share passenger and contact details with the airline and our booking supplier only to issue and manage your ticket. Card details are handled by our payment provider, Stripe, and never reach our servers. Passport numbers and dates of birth are deleted a limited time after your trip.'],
+  ['Your personal data', 'We share passenger and contact details with the airline and our booking supplier only to issue and manage your ticket. Card details are handled by our payment provider, Stripe, and never reach our servers. For a visa application, our team uses the details you give to check the requirements and prepare the application. Passport details and dates of birth are deleted a limited time after your trip.'],
 ];
 const ar = [
   ['مع من تحجز', 'الأسعار التي عليها «احجز الآن» تبيعها شركة Grace Link Travel & Tourism Company Ltd (المملكة المتحدة). تُشغّل الرحلة شركة الطيران الظاهرة، وتسري على رحلتك شروط النقل الخاصة بها مع شروط السعر المعروضة عند إتمام الحجز.'],
@@ -28,7 +28,7 @@ const ar = [
   ['بيانات المسافرين', 'اكتب الأسماء كما في جواز سفر كل مسافر تماماً. أنت مسؤول عن صلاحية جوازات السفر والتأشيرات وأي متطلبات صحية أو متطلبات دخول لكل دولة في رحلتك.'],
   ['التعديل والإلغاء والاسترداد', 'يخضع التعديل والاسترداد لشروط السعر المعروضة عند إتمام الحجز وفي صفحة حجزك، بما فيها أي غرامة من شركة الطيران. تواصل معنا مع ذكر رقم الحجز لطلب تعديل أو إلغاء. تُعاد المبالغ المستردة إلى البطاقة التي دفعت بها.'],
   ['التذكرة الإلكترونية والفاتورة', 'تعرض صفحة حجزك ورسالة التأكيد مرجع شركة الطيران وأرقام التذاكر الإلكترونية، وتجد فاتورتك في صفحة حجزك.'],
-  ['بياناتك الشخصية', 'نشارك بيانات المسافرين والتواصل مع شركة الطيران ومزوّد الحجز فقط لإصدار تذكرتك وإدارتها. يتولى مزوّد الدفع Stripe بيانات البطاقة، ولا تصل إلى خوادمنا. تُحذف أرقام الجوازات وتواريخ الميلاد بعد مدة محدودة من انتهاء رحلتك.'],
+  ['بياناتك الشخصية', 'نشارك بيانات المسافرين والتواصل مع شركة الطيران ومزوّد الحجز فقط لإصدار تذكرتك وإدارتها. يتولى مزوّد الدفع Stripe بيانات البطاقة، ولا تصل إلى خوادمنا. وعند طلب تأشيرة، يستخدم فريقنا البيانات التي تقدمها للتحقق من المتطلبات وإعداد الطلب. تُحذف بيانات الجوازات وتواريخ الميلاد بعد مدة محدودة من انتهاء رحلتك.'],
 ];
 const sections = locale === 'ar' ? ar : en;
 ---
@@ -36,6 +36,14 @@ const sections = locale === 'ar' ? ar : en;
   <article class="block container terms">
     <h1>{t('terms.title')}</h1>
     {sections.map(([h, p]) => (<section><h2>{h}</h2><p>{p}</p></section>))}
+    <section>
+      <h2>{locale === 'ar' ? 'كيف نعمل' : 'How GraceLink works'}</h2>
+      <p>{t('footer.disclosure')}</p>
+    </section>
+    <section id="credits">
+      <h2>{locale === 'ar' ? 'مصادر الصور والطقس' : 'Picture and weather credits'}</h2>
+      <p><a href="https://www.solarsystemscope.com/textures/" rel="noopener">{t('footer.imagery')}</a><br /><a href="https://api.met.no/doc/License" rel="noopener">{t('footer.weather')}</a></p>
+    </section>
     <section>
       <h2>{locale === 'ar' ? 'تواصل معنا' : 'Contact us'}</h2>
       <p>Grace Link Travel &amp; Tourism Company Ltd. · {phones.map((p, i) => (<>{i > 0 && ' · '}<a href={`tel:${p.replace(/\s+/g, '')}`} dir="ltr">{p}</a></>))}</p>

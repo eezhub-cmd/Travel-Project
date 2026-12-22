@@ -104,13 +104,20 @@ What was tested: autocomplete against the live service; the cached-price adapter
 | Airline logos from `pics.avs.io` | results page | Commonly used Aviasales logo CDN; not formally documented |
 | `example-hotels.com` connector | `examples/connectors/` | Illustrative only; not a real partner |
 | WhatsApp number for GraceLink fares | Admin → GraceLink fares | Defaults to the contact WhatsApp number; set the number your booking team uses |
-| LiteAPI API key, white-label domain, margin | Admin → API connectors (import `examples/connectors/liteapi-hotels.json`) | Key into `api_key`; replace `whitelabel.example.com` in the deep link and allowed hosts; margin is set in LiteAPI's dashboard |
+| LiteAPI API key, white-label domain, margin | Admin → Partner APIs → LiteAPI | Enter key and domain; margin is set in LiteAPI's dashboard |
+| Viator API key | Admin → Partner APIs → Viator | From an affiliate account. Request, login and fields follow their v2 documentation; not yet run with a real key |
+| GetYourGuide access token | Admin → Partner APIs → GetYourGuide | Ask GetYourGuide for API access: their pages do not say clearly who gets it. Not yet run with a real token |
+| GetYourGuide picture format ID | GetYourGuide connector → Test & map | Unknown; photos are off until they confirm it |
+| Sub-ID on GetYourGuide links | GetYourGuide connector → Deep link | Unconfirmed; links are passed on unchanged |
+| Skyscanner, Booking.com, Agoda, Kiwi.com | Admin → Partner APIs (information only) | Access needs each partner's approval. Skyscanner and Booking.com then need a built-in adapter |
 | LiteAPI postback | connector postback (off) | LiteAPI's docs show no webhook; parameter names are placeholders |
-| WhatsApp number for visa requests | Admin → Visa services | Defaults to the contact WhatsApp number |
-| Visa fees | Admin → Visa services → Services | None built in; add a price note per service if you want |
-| Tamreer App ID and App Key | Admin → Visa services → Muqeem check | From vv.muqeem.sa → Direct Integration (API); start in the Test environment |
-| Tamreer daily limit and public checks | Admin → Visa services → Muqeem check | Default 200 checks a day, public checks off; confirm your Tamreer terms allow public checks |
-| Tamreer test sign-in host | Admin → Visa services → Muqeem check (test only) | Default: production host (see limitations) |
+| WhatsApp number for visa requests | Admin → Visa & services | Defaults to the contact WhatsApp number |
+| Visa fees | Admin → Visa & services → Services | None built in; add a price note per service if you want |
+| Global visas: which ones, fees, times, documents | Admin → Visa & services → Global visas | None built in, on purpose: rules differ by passport and change. Until you add some, travellers apply with the purpose of the trip and the team replies |
+| General services | Admin → Visa & services → General services | Starts with "Services for KSA residents"; add your own |
+| Tamreer App ID and App Key | Admin → Visa & services → Muqeem check | From vv.muqeem.sa → Direct Integration (API); start in the Test environment |
+| Tamreer daily limit and public checks | Admin → Visa & services → Muqeem check | Default 200 checks a day, public checks off; confirm your Tamreer terms allow public checks |
+| Tamreer test sign-in host | Admin → Visa & services → Muqeem check (test only) | Default: production host (see limitations) |
 | Muqeem main API (issue/extend visas) | not connected | Sold by Elm/Rabet to sponsoring establishments; not needed for checks |
 | Contact emails and office addresses | Admin → Content → Contacts | Empty; phone numbers are filled in |
 | Destination images and copy | Admin → Content | Short default texts; add your own images |
@@ -156,12 +163,12 @@ Checked and found sound: every new admin route requires a signed-in session, the
 
 These are suggestions to evaluate. Access rules, commission rates and API availability were **not** verified; check each program's current terms before integrating.
 
-1. **Hotels** (the biggest gap since Hotellook closed): **LiteAPI** is ready to import (`examples/connectors/liteapi-hotels.json`; sandbox key and white-label site needed). Also Booking.com Affiliate Partner Programme, Agoda Partners (strong in the Gulf), and the Expedia Group affiliate program (Hotels.com / Expedia).
+1. **Hotels** (the biggest gap since Hotellook closed): **LiteAPI** is ready to connect in **Partner APIs** (key and white-label site needed). Also Booking.com Affiliate Partner Programme, Agoda Partners (strong in the Gulf), and the Expedia Group affiliate program (Hotels.com / Expedia).
 2. **More brands inside Travelpayouts**: the same account gives access to other travel programs (car rental, eSIM, tours and activities, transfers, insurance). Many have deep-link-only offers that fit the generic connector or simple CMS deals. Check the Travelpayouts program catalogue for current brands and terms.
 3. **Flights beyond Aviasales**: the Kiwi.com and Skyscanner partner programs, and Wego's affiliate program (MENA-focused). Their APIs usually require approval or minimum traffic.
-4. **Tours and transfers**: GetYourGuide and Klook affiliate programs; Kiwitaxi or similar airport-transfer partners.
+4. **Tours and transfers**: **Viator** (key without approval) and **GetYourGuide** are ready to connect in **Partner APIs**; also the Klook affiliate program, and Kiwitaxi or similar airport-transfer partners.
 5. **eSIM**: Airalo's affiliate program; it suits the eSIM category already in the schema.
 
 For direct selling, the next suppliers to talk to are an Amadeus Enterprise or Sabre agreement (through a consolidator if GraceLink is not IATA-accredited), and a hotel supplier with a booking API so hotels can be sold directly too.
 
-Each referral partner above can be added through **Admin → API connectors → + New connector**, without code, as long as the partner offers an HTTPS JSON or XML API; deep-link-only partners can be used through CMS deals and widgets.
+Each referral partner above can be added through **Admin → All connectors → + New connector**, without code, as long as the partner offers an HTTPS JSON or XML API; deep-link-only partners can be used through CMS deals and widgets.

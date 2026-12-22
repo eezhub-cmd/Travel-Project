@@ -1,12 +1,13 @@
 /** Public API: search, autocomplete, calendar, content, click redirect, postbacks. */
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import { CATEGORIES, PRIVATE_CONTENT_KEYS, TravelpayoutsAdapter, leadDetails, leadReference, maskIqama, publicTamreerResult, publicVisaInfo, VisaCheckSchema, VisaRequestSchema, VisaSetupSchema, visaMessage, whatsappMessage, whatsappUrl, type SearchQuery } from '@gracelink/core';
+import { CATEGORIES, GlobalVisaRequestSchema, PRIVATE_CONTENT_KEYS, PURPOSE_NAMES, ServiceRequestSchema, TravelpayoutsAdapter, countryName, globalVisaMessage, offeredTo, publicGeneralServices, publicGlobalVisa, serviceMessage, type VisaSetup, leadDetails, leadReference, maskIqama, publicTamreerResult, publicVisaInfo, VisaCheckSchema, VisaRequestSchema, VisaSetupSchema, visaMessage, whatsappMessage, whatsappUrl, type SearchQuery } from '@gracelink/core';
 import type { AppContext } from './platform';
 import { buildAdapter, getAllContent, getContent, getConnector, getSettings, listConnectors, loadSecrets, now, postbackConfig } from './repo';
 import { loadOwnBooking, loadStoredOffer, makeContext, rateLimitAllow, runSearch, writeProviderLogs } from './search';
-import { hashIp, shortId, timingSafeEqual } from './security';
+import { encryptSecret, hashIp, shortId, timingSafeEqual, visaTravellersAad } from './security';
 import { hasTamreerCredentials, tamreerCheck } from './tamreer';
+import { currentWeather } from './weather';
 import { FALLBACK_PLACES } from '@gracelink/core/places';
 
 type HEnv = { Variables: { app: AppContext } };
@@ -88,6 +89,20 @@ async function loadVisaSetup(app: AppContext) {
   return p.success ? p.data : VisaSetupSchema.parse({});
 }
 
+/** The WhatsApp number that receives requests, or '' when none is set. */
+async function requestNumber(app: AppContext, cfg: VisaSetup): Promise<string> {
+  const n = cfg.whatsapp || ((await getContent(app.db, 'contacts')) as { whatsapp?: string } | null)?.whatsapp || '';
+  try { whatsappUrl(n, 'x'); return n; } catch { return ''; }
+}
+
+/** Reads and checks a request form; answers with the first problems when something is wrong. */
+async function readForm<T extends z.ZodTypeAny>(c: Context, schema: T): Promise<{ data: z.infer<T> } | { bad: Response }> {
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return { bad: c.json({ error: 'Invalid JSON' }, 400) }; }
+  const p = schema.safeParse(body);
+  return p.success ? { data: p.data } : { bad: c.json({ error: 'Please check the form', issues: p.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) }, 400) };
+}
+
 /**
  * The visitor's approximate location, so the site can tell whether the Sun is up where they are
  * (day or night theme). On Cloudflare it comes from the request's IP geolocation (request.cf);
@@ -100,12 +115,25 @@ publicRoutes.get('/geo', (c) => {
   return c.json({ lat: num(cf.latitude), lon: num(cf.longitude), timezone: typeof cf.timezone === 'string' ? cf.timezone : null });
 });
 
+/** The weather now near a place, for the site's sky and colours. `weather` is null when it is not known. */
+publicRoutes.get('/weather', async (c) => {
+  const app = c.get('app');
+  if (!(await limitPublic(app, c, 'weather', 20))) return c.json({ error: 'Too many requests, please wait a minute.' }, 429);
+  const num = (max: number) => z.string().regex(/^-?\d{1,3}(\.\d{1,6})?$/).transform(Number).refine((n) => Math.abs(n) <= max);
+  const p = z.object({ lat: num(90), lon: num(180) }).safeParse(c.req.query());
+  if (!p.success) return c.json({ error: 'Invalid location' }, 400);
+  const weather = await currentWeather(app, p.data.lat, p.data.lon);
+  c.header('cache-control', 'private, max-age=300');
+  return c.json({ weather });
+});
+
 publicRoutes.get('/visa', async (c) => {
   const app = c.get('app');
   const cfg = await loadVisaSetup(app);
   const checkReady = cfg.enabled && cfg.tamreer.enabled && cfg.tamreer.publicCheck && (await hasTamreerCredentials(app.db));
   c.header('cache-control', 'public, max-age=60');
-  return c.json(publicVisaInfo(cfg, checkReady));
+  const canSend = !!(await requestNumber(app, cfg));
+  return c.json({ ...publicVisaInfo(cfg, checkReady), global: publicGlobalVisa(cfg.global, canSend), general: publicGeneralServices(cfg.general, canSend) });
 });
 
 /** Instant visa check through Tamreer (Muqeem). Each check is billed, so it is tightly limited. */
@@ -160,6 +188,48 @@ publicRoutes.post('/visa/request', async (c) => {
     service.ask_duration ? r.duration_months : null, r.travel_date || null, r.notes || null, r.locale, 'new', await hashIp(clientIp(c), app.env.IP_HASH_SALT), now());
   c.header('cache-control', 'no-store');
   return c.json({ ok: true, reference, whatsappUrl: url });
+});
+
+/** An application for a visa to any country: stored, then handed to the team on WhatsApp. */
+publicRoutes.post('/visa/apply', async (c) => {
+  const app = c.get('app');
+  c.header('cache-control', 'no-store');
+  if (!(await limitPublic(app, c, 'visa', 10))) return c.json({ error: 'Too many requests, please wait a minute.' }, 429);
+  const f = await readForm(c, GlobalVisaRequestSchema);
+  if ('bad' in f) return f.bad;
+  const r = f.data;
+  // a day's grace for time zones
+  if (r.arrival < new Date(now() - 86400_000).toISOString().slice(0, 10)) return c.json({ error: 'Please check the form', issues: [{ path: 'arrival', message: 'The arrival date is in the past' }] }, 400);
+  const cfg = await loadVisaSetup(app);
+  const number = await requestNumber(app, cfg);
+  if (!cfg.global.enabled || !number) return c.json({ error: 'Visa applications are not available right now' }, 503);
+  const product = r.product ? cfg.global.products.find((p) => p.active && p.id === r.product && offeredTo(p, r.passport, r.destination)) : undefined;
+  if (r.product && !product) return c.json({ error: 'This visa is not available any more. Please choose again.' }, 404);
+  const id = shortId('v'), reference = 'GV' + shortId('').toUpperCase();
+  const what = `${countryName(r.destination, 'en')}: ${product ? product.name.en || product.id : PURPOSE_NAMES[r.purpose].en}`;
+  await app.db.run('INSERT INTO visa_requests(id,reference,service_id,service_name,name,phone,nationality,travel_date,notes,locale,status,ip_hash,created_at,kind,destination,departure_date,email,travellers_count,travellers_enc) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    id, reference, product?.id ?? r.purpose, what, r.name, r.phone, countryName(r.passport, 'en'), r.arrival, r.notes || null, r.locale, 'new', await hashIp(clientIp(c), app.env.IP_HASH_SALT), now(),
+    'global', r.destination, r.departure || null, r.email || null, r.travellers.length, await encryptSecret(JSON.stringify(r.travellers), app.env.ENCRYPTION_KEY, visaTravellersAad(id)));
+  return c.json({ ok: true, reference, whatsappUrl: whatsappUrl(number, globalVisaMessage(r, product, reference)) });
+});
+
+/** A request for one of the team's general services. */
+publicRoutes.post('/services/request', async (c) => {
+  const app = c.get('app');
+  c.header('cache-control', 'no-store');
+  if (!(await limitPublic(app, c, 'visa', 10))) return c.json({ error: 'Too many requests, please wait a minute.' }, 429);
+  const f = await readForm(c, ServiceRequestSchema);
+  if ('bad' in f) return f.bad;
+  const r = f.data;
+  const cfg = await loadVisaSetup(app);
+  const service = cfg.general.find((s) => s.active && s.opens === 'request' && s.id === r.service);
+  if (!service) return c.json({ error: 'This service is not available right now' }, 404);
+  const number = await requestNumber(app, cfg);
+  if (!number) return c.json({ error: 'Requests are not available right now' }, 503);
+  const reference = 'SR' + shortId('').toUpperCase();
+  await app.db.run('INSERT INTO visa_requests(id,reference,service_id,service_name,name,phone,notes,locale,status,ip_hash,created_at,kind) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+    shortId('v'), reference, service.id, service.name.en || service.id, r.name, r.phone, r.notes || null, r.locale, 'new', await hashIp(clientIp(c), app.env.IP_HASH_SALT), now(), 'general');
+  return c.json({ ok: true, reference, whatsappUrl: whatsappUrl(number, serviceMessage(service, r, reference)) });
 });
 
 publicRoutes.get('/categories', async (c) => {
