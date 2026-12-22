@@ -55,6 +55,9 @@ export function initJourney(root: HTMLElement): void {
     return run > 0 ? Math.min(1, Math.max(0, -r.top / run)) : 0;
   };
 
+  /** how far the picture slides up, as a share of its height */
+  const slideShare = () => (parseFloat(root.dataset.slide || '0') || 0) / Math.max(1, pin.offsetHeight);
+
   const update = () => {
     pending = false;
     const p = progress();
@@ -78,7 +81,7 @@ export function initJourney(root: HTMLElement): void {
       slide = Math.min(slide, Math.max(0, pin.offsetHeight - footAtEnd - BELOW_BOX));
     }
     // the sea below (scripts/coast.ts) starts where the picture ends once it has slid up
-    if (root.dataset.slide !== slide.toFixed(0)) { root.dataset.slide = slide.toFixed(0); root.dispatchEvent(new Event('journey-slide')); }
+    if (root.dataset.slide !== slide.toFixed(0)) { root.dataset.slide = slide.toFixed(0); scene?.setSlide(slideShare()); root.dispatchEvent(new Event('journey-slide')); }
     stage.style.transform = land > 0 ? `translate3d(0, ${(-slide * land).toFixed(1)}px, 0)` : '';
     if (bar) bar.style.transform = `scaleX(${story})`;
     // the picture shows through behind the glass search box, down to where the slid-up picture ends
@@ -93,6 +96,7 @@ export function initJourney(root: HTMLElement): void {
     scene = createSpaceScene(canvas, {
       best: new URLSearchParams(location.search).has('space-stills'),
       sky: currentSky(),
+      slide: slideShare(),
       onReady: () => root.classList.add('ready'),
     });
     if (!scene) return;

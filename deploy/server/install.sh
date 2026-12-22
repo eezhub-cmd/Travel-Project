@@ -82,7 +82,8 @@ cat <<TXT
 3. Connect your APIs in the admin panel (keys are saved encrypted, never in files):
      - Flights you sell yourself: Booking suppliers -> Duffel (a duffel_test_ token for testing)
      - Card payments: Payments -> Stripe test keys; Stripe webhook URL: $site/api/payments/stripe/webhook
-     - Any other flight, hotel or travel API: API connectors -> + New connector (or Hotel APIs)
+     - Referral partners (Travelpayouts, LiteAPI, Viator, GetYourGuide): Partner APIs -> Connect
+     - Any other flight, hotel or travel API: Partner APIs -> Any other API
 $ipline
 
 Update later:  sudo $(pwd)/deploy.sh      Logs:  cd $(pwd) && docker compose logs -f

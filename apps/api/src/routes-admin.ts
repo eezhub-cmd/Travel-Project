@@ -197,7 +197,9 @@ adminRoutes.get('/connectors', async (c) => {
   const stats = await app.db.all<{ connector_id: string; calls: number; errors: number; avg_ms: number }>(
     'SELECT connector_id, COUNT(*) AS calls, SUM(CASE WHEN error IS NOT NULL OR status>=400 THEN 1 ELSE 0 END) AS errors, AVG(duration_ms) AS avg_ms FROM provider_logs WHERE created_at>? GROUP BY connector_id', since);
   const byId = Object.fromEntries(stats.map((s) => [s.connector_id, s]));
-  return c.json({ connectors: rows.map((r) => ({ ...publicConnector(r), stats24h: byId[r.id] ?? { calls: 0, errors: 0, avg_ms: null } })) });
+  const saved = await app.db.all<{ connector_id: string; name: string; hint: string; updated_at: number }>('SELECT connector_id, name, hint, updated_at FROM secrets ORDER BY name');
+  const hints = (id: string) => saved.filter((s) => s.connector_id === id).map(({ name, hint, updated_at }) => ({ name, hint, updated_at }));
+  return c.json({ connectors: rows.map((r) => ({ ...publicConnector(r, hints(r.id)), stats24h: byId[r.id] ?? { calls: 0, errors: 0, avg_ms: null } })) });
 });
 
 adminRoutes.get('/connectors/:id', async (c) => {

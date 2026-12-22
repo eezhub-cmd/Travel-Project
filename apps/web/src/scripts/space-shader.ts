@@ -36,10 +36,14 @@ uniform float uLow;       // 1 once the camera is under the clouds
 uniform float uTime;      // seconds, for the rain and snow
 uniform float uFlash;     // lightning
 uniform float uSlant;     // how much the wind leans the rain
+// the Moon: place on screen (shorter-side units), radius, lit share of the disc
+uniform vec4 uMoon;
+uniform vec4 uMoonTurn;   // cosine and sine of its tilt; sunlight on it, sideways and towards the viewer
 
 uniform sampler2D uDay;    // sRGB colour
 uniform sampler2D uNight;  // city lights, red channel
 uniform sampler2D uClouds; // cloud cover, red channel
+uniform sampler2D uPuffs;  // the clouds from below (PUFFS)
 
 out vec4 outColor;
 
@@ -171,6 +175,24 @@ vec3 skyFrom(vec3 rd, vec3 up, float alt) {
   return mix(c, mix(vec3(0.02, 0.023, 0.035), vec3(0.27, 0.31, 0.37), day), gloom() * 0.9);
 }
 
+// soft dark patch on the Moon
+float mare(vec2 q, float x, float y, float r) { return smoothstep(r * 1.25, r * 0.55, length(q - vec2(x, y))); }
+
+// the Moon's lit part at d (its disc is the unit circle), with its seas where they are on the near side
+vec3 moonFace(vec2 d) {
+  vec2 q = vec2(uMoonTurn.x * d.x + uMoonTurn.y * d.y, uMoonTurn.x * d.y - uMoonTurn.y * d.x);
+  vec3 n = vec3(q, sqrt(max(1.0 - dot(q, q), 0.0)));
+  float ndl = n.x * uMoonTurn.z + n.z * uMoonTurn.w;
+  vec2 w = q + 0.3 * (vec2(fbm(q * 3.0 + 3.0), fbm(q * 3.0 + 19.0)) - 0.48) + 0.1 * (vec2(vnoise(q * 13.0), vnoise(q * 13.0 + 31.0)) - 0.5);
+  float west = mare(w, -0.25, 0.5, 0.3) + mare(w, -0.58, 0.16, 0.32) + mare(w, -0.24, -0.26, 0.23) + mare(w, -0.55, -0.38, 0.13) + mare(w, 0.0, 0.8, 0.12);
+  float east = mare(w, 0.25, 0.44, 0.19) + mare(w, 0.44, 0.14, 0.23) + mare(w, 0.66, -0.08, 0.15) + mare(w, 0.76, 0.3, 0.1) + mare(w, 0.48, -0.26, 0.1);
+  float tone = 0.95 - 0.5 * min(west + east, 1.0) * (0.75 + 0.5 * fbm(q * 5.0 + 60.0)) + 0.22 * (fbm(q * 9.0 + 40.0) - 0.5);
+  tone += 0.14 * smoothstep(0.16, 0.0, length(q - vec2(-0.13, -0.68)));                // Tycho, a bright crater in the south
+  float lit = smoothstep(-0.02, 0.16, ndl) * (0.62 + 0.38 * sqrt(max(ndl, 0.0)));
+  float earthshine = 0.012 * (1.0 - uMoon.w);                                          // the Earth's own light on a thin crescent
+  return vec3(1.0, 0.965, 0.9) * tone * (lit * 1.5 + earthshine);
+}
+
 vec3 sunGlow(vec3 rd, float sunVis) {
   float c = clamp(dot(rd, uSun), -1.0, 1.0);
   float ang = acos(c);
@@ -202,6 +224,11 @@ void main() {
   vec2 uvE = lonLat(uEarthRot * nE);
   Grad gE = gradOf(uvE);
   vec2 uvC = vec2(uvE.x + uCloudShift, uvE.y);
+
+  // the Moon shows once it is dark, inside the atmosphere
+  float moonUp = inside * (1.0 - smoothstep(-0.16, -0.02, dot(up, uSun))) * (1.0 - gloom());
+  vec2 moonAt = (p - uMoon.xy) / uMoon.z;
+  float moonAway = length(moonAt);
 
   vec3 col = vec3(0.0);
 
@@ -248,18 +275,52 @@ void main() {
       col = mix(col, skyFrom(rd, up, alt), inside);
       // at night the stars come out inside the atmosphere too, fading towards the horizon's haze
       float e = max(dot(rd, up) + sqrt(max(2.0 * alt, 0.0)), 0.0);
-      col += stars(rd, pixelAngle) * inside * (1.0 - smoothstep(-0.2, -0.03, dot(up, uSun))) * 0.8 * smoothstep(0.0, 0.25, e);
+      col += stars(rd, pixelAngle) * inside * (1.0 - smoothstep(-0.2, -0.03, dot(up, uSun))) * 0.8 * smoothstep(0.0, 0.25, e)
+           * (1.0 - smoothstep(1.03, 0.99, moonAway) * step(0.001, moonUp)); // none in front of the Moon's dark side
+      if (moonUp > 0.0) {
+        float px = 1.0 / (uHalfMin * uMoon.z);                                 // one pixel, in Moon radii
+        if (moonAway < 1.0 + px) col += moonFace(moonAt) * smoothstep(1.0 + px, 1.0 - px, moonAway) * moonUp;
+        col += vec3(0.62, 0.72, 1.0) * (exp(-max(moonAway - 1.0, 0.0) * 1.5) * 0.085 + exp(-moonAway * 0.28) * 0.035) * uMoon.w * moonUp;
+      }
     }
   }
 
   // low down: a layer of small clouds, too fine for the cloud map. From above it is a bright deck;
   // from below, a cloudy sky; passing through it, everything turns white (dark grey at night).
+  if (alt < CLOUD_ALT) {
+    // four look-ups half a texel apart smooth out the grain of the ray steps
+    vec2 at = gl_FragCoord.xy / uRes, tx = 0.75 / vec2(textureSize(uPuffs, 0));
+    vec4 k = 0.25 * (texture(uPuffs, at + tx * vec2(1.0, 0.33)) + texture(uPuffs, at + tx * vec2(-0.33, 1.0)) + texture(uPuffs, at - tx * vec2(1.0, 0.33)) + texture(uPuffs, at - tx * vec2(-0.33, 1.0)));
+    if (k.a > 0.004) {
+      vec3 part = k.rgb / k.a;
+      float direct = part.r / 0.66, sunUp = dot(up, uSun), dusk = lowSun(sunUp) * (1.0 - gloom());
+      vec3 day = SUN_COLOR * vec3(1.0, 0.99, 0.98) * direct * 1.9 * smoothstep(-0.05, 0.3, sunUp) + vec3(0.36, 0.42, 0.53) * part.g;
+      // at sunrise and sunset the light is orange, the shaded sides mauve
+      day = mix(day, vec3(2.9, 1.15, 0.5) * direct + vec3(0.27, 0.17, 0.24) * part.g, dusk * 0.9);
+      // a closed layer is grey all over, with heavier and lighter patches, darker when it rains
+      float patches = 1.0;
+      if (gloom() > 0.0) {
+        vec3 right = normalize(vec3(1.0, 0.0, 0.0) - up * up.x);
+        vec2 q = vec2(dot(rd, right), dot(rd, cross(up, right))) / (max(dot(rd, up), 0.0) + 0.05) + uWind * 2500.0;
+        float n = fbm(vec2(q.x * 0.9, q.y * 0.9 + uTime * 0.004) + 0.5 * fbm(q * 1.7 + 5.0));
+        patches = mix(1.0, 1.62 - 1.3 * n, 0.85 * (1.0 - clamp(part.b, 0.0, 1.0)));
+      }
+      day = mix(day, vec3(0.42, 0.46, 0.53) * (0.35 + 0.85 * part.g + 0.35 * direct) * patches * (1.0 - 0.45 * max(uAir.y, uAir.z * 0.3)), gloom());
+      vec3 dark = mix(CITY_GLOW * 0.6 + vec3(0.03, 0.04, 0.08), vec3(0.02, 0.026, 0.055), part.g) * (1.0 - 0.3 * gloom());
+      vec3 cloudCol = mix(dark, day, daylight(up));
+      cloudCol += vec3(0.5, 0.58, 0.8) * exp(-moonAway * 0.42) * (0.35 + direct) * 0.16 * uMoon.w * moonUp;  // moonlight through thin cloud
+      cloudCol += vec3(0.55, 0.62, 0.8) * uFlash * (0.4 + 0.6 * part.g);
+      cloudCol = mix(cloudCol, skyFrom(rd, up, alt), clamp(part.b, 0.0, 1.0) * 0.8);
+      col = mix(col, cloudCol, k.a * inside);
+    }
+  }
   if (inside > 0.01) {
+    if (alt >= CLOUD_ALT) {
     float rc = 1.0 + CLOUD_ALT;
     float b = dot(-uEarth, rd);
     float hh = b * b - (dot(uEarth, uEarth) - rc * rc);
     float tC = -1.0;
-    if (hh > 0.0) { float sq = sqrt(hh); tC = alt > CLOUD_ALT ? -b - sq : -b + sq; }
+    if (hh > 0.0) { float sq = sqrt(hh); tC = -b - sq; }
     if (tC > 0.0 && (tE < 0.0 || tC < tE)) {
       vec3 nc = normalize(rd * tC - uEarth);
       vec3 right = normalize(vec3(1.0, 0.0, 0.0) - up * up.x);
@@ -271,22 +332,15 @@ void main() {
       float cov = smoothstep(edge - w, edge + 0.13 + w * 0.5, puff);
       float lit = smoothstep(-0.05, 0.3, dot(nc, uSun));
       float thick = smoothstep(0.5, 0.85, puff);
-      vec3 cloudCol, nightCol;
-      if (alt > CLOUD_ALT) {
-        cloudCol = mix(vec3(0.62, 0.7, 0.85), SUN_COLOR * 1.15, thick) * lit;
-        nightCol = mix(vec3(0.03, 0.04, 0.07), vec3(0.06, 0.07, 0.11), thick);           // dark tops, starlit
-      } else {
-        cloudCol = mix(SUN_COLOR * 1.1, vec3(0.5, 0.55, 0.66), thick) * mix(0.25, 1.0, lit)
-                 + SUN_COLOR * pow(max(dot(rd, uSun), 0.0), 8.0) * (1.0 - thick) * 0.6; // bright edges towards the Sun
-        nightCol = mix(CITY_GLOW * 0.6 + vec3(0.03, 0.04, 0.08), vec3(0.018, 0.024, 0.05), thick); // warm undersides, lit by the city
-      }
+      vec3 cloudCol = mix(vec3(0.62, 0.7, 0.85), SUN_COLOR * 1.15, thick) * lit;
+      vec3 nightCol = mix(vec3(0.03, 0.04, 0.07), vec3(0.06, 0.07, 0.11), thick);           // dark tops, starlit
       cloudCol = mix(cloudCol, cloudCol * vec3(1.15, 0.62, 0.45), lowSun(dot(up, uSun)) * 0.8 * (1.0 - gloom()));
       // a closed layer is grey all over, darker when it rains, with softer and heavier patches
       cloudCol = mix(cloudCol, vec3(0.4, 0.44, 0.51) * (1.4 - 1.25 * puff) * (1.0 - 0.45 * max(uAir.y, uAir.z * 0.3)), gloom());
       cloudCol = mix(nightCol * (1.0 - 0.3 * gloom()), cloudCol, daylight(up));
-      cloudCol += vec3(0.55, 0.62, 0.8) * uFlash * smoothstep(0.25, 0.8, puff);
       cloudCol = mix(cloudCol, skyFrom(rd, up, alt), (1.0 - exp(-tC * 30.0)) * 0.85);
       col = mix(col, cloudCol, cov * inside);
+    }
     }
     float within = 1.0 - smoothstep(0.0, CLOUD_ALT * 0.35, abs(alt - CLOUD_ALT));
     col = mix(col, mix(vec3(0.07, 0.065, 0.08), vec3(0.86, 0.89, 0.93), daylight(up)), within);
@@ -340,4 +394,80 @@ void main() {
   col = pow(col, vec3(1.0 / 2.2));
   col += (hash12(gl_FragCoord.xy) - 0.5) / 255.0; // dither: no banding in the dark gradients
   outColor = vec4(col, 1.0);
+}`;
+
+/**
+ * The clouds seen from below, as real volumes: a ray through each pixel collects cloud and the light that gets
+ * through to it. Drawn on its own at a smaller size (clouds are soft) and coloured in the picture above.
+ * Out: direct light, light from the sky, haze in front (all times cover), cover. Lengths: 1 is the height of
+ * the clouds' flat undersides.
+ */
+export const PUFFS = /* glsl */ `#version 300 es
+precision highp float;
+uniform sampler2D uGrain;  // 256 px of random values; green is red moved by (37, 239), so one look-up spans two layers
+uniform vec2 uRes;
+uniform float uHalfMin, uF, uBase, uCover, uChurn;
+uniform vec3 uUp, uLight;
+uniform vec2 uWind;
+out vec4 outColor;
+
+float noise(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  vec2 rg = textureLod(uGrain, (i.xy + vec2(37.0, 239.0) * i.z + f.xy + 0.5) / 256.0, 0.0).yx;
+  return mix(rg.x, rg.y, f.z);
+}
+const float THICK = 0.95;
+float density(vec3 p, float height, bool fine) {
+  // flat underneath, heaped on top
+  float shape = smoothstep(0.0, 0.07, height) * (1.0 - smoothstep(0.55, 1.0, height));
+  if (shape <= 0.0) return 0.0;
+  float need = mix(0.74, 0.2, uCover) + 0.3 * height * (1.0 - 0.6 * smoothstep(0.7, 1.0, uCover));
+  float n = 0.36 * noise(vec3(p.x, p.y * 0.4, p.z) * 0.42 + 9.0) + 0.36 * noise(p * 1.25);
+  if (n + 0.28 < need) return 0.0;
+  vec3 q = p + vec3(0.0, -uChurn, 0.0);
+  n += 0.15 * noise(q * 3.1);
+  if (fine) n += 0.09 * noise(q * 6.9) + 0.055 * noise(q * 15.7 + 3.0) + 0.03 * noise(q * 36.0) - 0.0225;
+  else n += 0.065;
+  return clamp((n - need) * 9.0, 0.0, 1.0) * shape;
+}
+void main() {
+  vec2 s = (gl_FragCoord.xy - 0.5 * uRes) / uHalfMin;
+  vec3 rd = normalize(vec3(s, -uF));
+  vec3 right = normalize(vec3(1.0, 0.0, 0.0) - uUp * uUp.x), ahead = cross(uUp, right);
+  mat3 world = transpose(mat3(right, uUp, ahead));
+  rd = world * rd;
+  vec3 sun = world * uLight;
+  sun = normalize(vec3(sun.x, max(sun.y, 0.12), sun.z));
+  outColor = vec4(0.0);
+  float rise = rd.y + 0.012;                       // the layer curves down behind the horizon
+  if (rise <= 0.004) return;
+  float t = uBase / rise, end = min((uBase + THICK) / rise, 34.0);
+  if (t >= end) return;
+  const int STEPS = 40;
+  float dt = (end - t) / float(STEPS);
+  t += dt * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float clear = 1.0, direct = 0.0, sky = 0.0, haze = 0.0;
+  float mu = dot(rd, sun);
+  // cloud throws light mostly onwards, some back
+  float phase = 0.62 + 0.9 * pow(max(mu, 0.0), 5.0) + 0.22 * max(-mu, 0.0);
+  for (int i = 0; i < STEPS; i++) {
+    float height = (t * rise - uBase) / THICK;
+    vec3 p = vec3(rd.x * t + uWind.x, height * THICK, rd.z * t + uWind.y);
+    float d = density(p, height, true);
+    if (d > 0.01) {
+      float inside = density(p + sun * 0.09, height + sun.y * 0.09 / THICK, false) * 0.12 + density(p + sun * 0.28, height + sun.y * 0.28 / THICK, false) * 0.3;
+      float through = exp(-inside * 9.0) * 0.8 + exp(-inside * 2.0) * 0.2;
+      float powder = 1.0 - 0.55 * exp(-d * 5.0);
+      float kept = exp(-d * dt * 11.0), here = clear * (1.0 - kept);
+      direct += here * through * powder * phase;
+      sky += here * (0.38 + 0.62 * smoothstep(0.0, 0.75, height));
+      haze += here * (1.0 - exp(-t * 0.055));
+      clear *= kept;
+      if (clear < 0.02) { clear = 0.0; break; }
+    }
+    t += dt;
+  }
+  float cover = (1.0 - clear) * smoothstep(0.004, 0.03, rise);
+  outColor = vec4(direct * 0.66, sky, haze, 1.0 - clear) * (cover / max(1.0 - clear, 1e-3));
 }`;

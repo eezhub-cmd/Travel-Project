@@ -6,18 +6,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { can, get, post, type User } from './api';
 import { Badge, ErrorBox, HealthBadge, Toggle, fmtDate, useAsync } from './ui';
-import liteapi from '../../../../examples/connectors/liteapi-hotels.json';
 import sample from '../../../../examples/connectors/example-hotels-rest.json';
 
 type Template = { key: string; title: string; tag: string; body: string; needs: string[]; file: any; action: string };
 
 const TEMPLATES: Template[] = [
-  {
-    key: 'liteapi', title: 'LiteAPI', tag: 'Ready-made',
-    body: 'Live hotel rates from LiteAPI (by Nuitee), booked on your own LiteAPI white-label site. Search, field mapping and the booking link are already set up.',
-    needs: ['A LiteAPI account and API key (sandbox keys work for testing)', 'Your LiteAPI white-label domain, for the "Book" link'],
-    file: liteapi, action: 'Add LiteAPI',
-  },
   {
     key: 'sample', title: 'Sample hotel API', tag: 'Learn by example',
     body: 'A filled-in example of a hotel partner (API key and signature, paging, every hotel field mapped). Its addresses are not a real partner: replace them with your partner\'s values.',
@@ -47,7 +40,7 @@ export default function HotelApis({ user }: { user: User }) {
   const importFile = (f: File) => a.run(async () => {
     let json: any;
     try { json = JSON.parse(await f.text()); } catch { throw new Error('That file is not valid JSON'); }
-    if (json?.definition?.category && json.definition.category !== 'hotels') throw new Error(`That connector is for ${json.definition.category}, not hotels. Import it from API connectors instead.`);
+    if (json?.definition?.category && json.definition.category !== 'hotels') throw new Error(`That connector is for ${json.definition.category}, not hotels. Import it from All connectors instead.`);
     const r = await post('/connectors/import', json);
     location.hash = `#/connectors/${r.connector.id}/auth`;
   });
@@ -102,9 +95,14 @@ export default function HotelApis({ user }: { user: User }) {
         <>
           <h2>Add a hotel API</h2>
           <div class="option-grid">
+            <div class="card option">
+              <div class="row between"><strong>LiteAPI</strong><Badge tone="info">Ready-made</Badge></div>
+              <p class="small">Live hotel rates from LiteAPI (by Nuitee), booked on your own LiteAPI white-label site. Everything is set up; you enter your key and your white-label domain.</p>
+              <a class="b primary" href="#/partners/liteapi">Connect LiteAPI</a>
+            </div>
             {TEMPLATES.map((t) => (
               <div class="card option">
-                <div class="row between"><strong>{t.title}</strong><Badge tone={t.key === 'liteapi' ? 'info' : 'muted'}>{t.tag}</Badge></div>
+                <div class="row between"><strong>{t.title}</strong><Badge>{t.tag}</Badge></div>
                 <p class="small">{t.body}</p>
                 <div class="small muted">You need:</div>
                 <ul class="small">{t.needs.map((n) => <li>{n}</li>)}</ul>
@@ -120,7 +118,7 @@ export default function HotelApis({ user }: { user: User }) {
             </div>
             <div class="card option">
               <div class="row between"><strong>Import a connector file</strong><Badge>JSON</Badge></div>
-              <p class="small">A hotel connector exported from another GraceLink panel (API connectors → Export), or one a partner or developer prepared for you. Keys are never in these files; you add them after importing.</p>
+              <p class="small">A hotel connector exported from another GraceLink panel (All connectors → Export), or one a partner or developer prepared for you. Keys are never in these files; you add them after importing.</p>
               <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) importFile(f); (e.target as HTMLInputElement).value = ''; }} />
               <button class="b" disabled={a.busy} onClick={() => fileRef.current?.click()}>Choose file…</button>
             </div>

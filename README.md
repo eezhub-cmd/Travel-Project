@@ -124,23 +124,24 @@ Build-time variables (Cloudflare Pages → Settings → Variables, or your shell
 2. **"Follow the sun":** the camera pulls back and the Sun swings round until daylight reaches Arabia.
 3. **"Touch down anywhere"** (twice as long as the others): the camera zooms in on Arabia, dives through the atmosphere and a deck of clouds, and comes out below them close to the ground, turning to look up into the sky. By day it is a blue sky with drifting clouds; by night the Sun sets during the dive, through dusk to a starry sky with clouds lit softly from below by the city (see **Day and night** below).
 
-The menu bar stays fixed at the top of the screen on every page. Over the opening it is see-through with a light shadow behind it; once the content after the picture reaches it, or as soon as any other page scrolls, it gets a dark background (`.site-header` in `global.css`, script at the end of `Base.astro`). The Earth also keeps turning slowly by itself (a full turn in 4 minutes), even while nobody scrolls. At the end the picture slides up to fill the top half of the screen and the search box rises into the lower half. The top edge of the search box is a runway: a strip of asphalt with side stripes, edge lights, a dashed centre line, threshold markings at both ends and aiming points ("home: the search box's top edge is a runway" in `global.css`). The search box is transparent glass with a dark edge and shadow (`.search-card` in `global.css`, on every page), and every button and field in it is blurred glass too. On the home page the picture shows through behind the whole box: it slides up less where the box is tall (phones), so it still reaches below the box (`SLIDE` and `BELOW_BOX` in `journey.ts`; the page background starts at `--reveal`). From there the page scrolls normally, with picture, menu and search together forming the page's header.
+The menu bar stays fixed at the top of the screen on every page. Over the opening it is see-through with a light shadow behind it; once the content after the picture reaches it, or as soon as any other page scrolls, it gets a dark background (`.site-header` in `global.css`, script at the end of `Base.astro`). The Earth also keeps turning slowly by itself (a full turn in 4 minutes), even while nobody scrolls. At the end the picture slides up to fill the top half of the screen and the search box rises into the lower half. The search box is transparent glass with a dark shadow (`.search-card` in `global.css`, on every page), and every button and field in it is blurred glass. On the home page the box itself is completely clear, with polished edges and a black shadow: the sky, the horizon and the sea show through it unchanged. The picture reaches behind the whole box: it slides up less where the box is tall (phones), so it still reaches below the box (`SLIDE` and `BELOW_BOX` in `journey.ts`; the page background starts at `--reveal`). From there the page scrolls normally, with picture, menu and search together forming the page's header.
 
 **Day and night.** The public site has a light theme by day and a dark one by night, following whether the Sun is up where the visitor is:
 - **How it decides:** a small script at the top of `Base.astro` works out the Sun's height for the visitor's location and the current time before the page is drawn, so the page never flashes the wrong colours. It switches at sunrise and sunset (the Sun's top edge on the horizon), checking again every minute and whenever the tab comes back into view, and the colours fade across.
 - **Where the visitor is:** in order: the location Cloudflare gives from their IP address (asked once a week from `/api/geo`, answered by the Pages Function and kept only in the visitor's own browser, not on the server); before that answer, the main city of their device's time zone (a list of about 80 common zones); otherwise a rough guess from the time zone's offset and region. Nothing asks the visitor for permission. On your own server there is no IP location, so the time zone is used.
 - **What changes:** light theme: cream page, white cards, navy text, light frosted glass with navy selected buttons. Dark theme: night-sky navy page, deep blue cards, light text, gold for links, highlights and selected buttons, and smoky dark glass. The opening's last chapter ends in the matching sky, and if the theme turns while the visitor is watching, the sky fades across too. The admin panel keeps its own light look.
-- **Settings:** the colours of each theme are at the top of `global.css` (`:root` for day, `[data-theme="dark"]` for night). To see one regardless of the time or place, add `?theme=dawn`, `day`, `dusk` or `night` to any page address, and `&weather=clear`, `cloudy`, `overcast`, `fog`, `rain`, `snow` or `storm`.
+- **Settings:** the colours of each theme are at the top of `global.css` (`:root` for day, `[data-theme="dark"]` for night). To see one regardless of the time or place, add `?theme=dawn`, `day`, `dusk` or `night` to any page address, and `&weather=clear`, `cloudy`, `overcast`, `fog`, `rain`, `snow` or `storm`. At night, `&moon=0` to `1` sets the Moon: 0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter.
 
 **Time of day and weather.** On top of light and dark, the site follows the time of day and the weather where the visitor is:
 - **The sky:** the dive at the end of the home page's opening ends with the Sun at its real height for the visitor: dawn and dusk glow orange and rose, night has stars. Clouds cover as much of the sky as they do there now, with rain, snow, fog or thunderstorms (one soft flash every 7 to 16 seconds) and clouds drifting with the wind.
+- **The Moon:** clear and cloudy nights show the Moon in its real shape for that date, worked out from the positions of the Sun and Moon (`packages/core/src/moon.ts`, checked against known new and full moons). It grows and shrinks through the month, is tilted by the visitor's latitude, and is upside down south of the equator, as it really looks there. Its place on the screen is fixed, so it stays clear of the header and the search box, and it shows on every clear night, even when the real Moon is below the horizon. It fades behind thick cloud, rain and fog, and lights a path on the sea; around new Moon the sky is dark.
 - **The page:** its ground colour is tinted at dawn and dusk (within 6° of the horizon) and turns a cooler grey in bad weather. Text colours stay readable throughout. The tints are in `global.css` under `data-phase` and `data-weather`.
 - **Where the weather comes from:** [MET Norway](https://api.met.no/) (CC BY 4.0, commercial use allowed, no key; the credit is in the site footer and must stay). The browser asks this site's `/api/weather` every half hour, and only the server contacts MET Norway, with the place rounded to half a degree (about 50 km). Answers are cached until MET Norway says they expire. See `apps/api/src/weather.ts`.
-- **The sea:** below the search box the sky comes down to a horizon, breakers roll in, and foam washes over the sand that the slim footer stands on (`Coast.astro`, `scripts/coast.ts`, `scripts/coast-shader.ts`). It is drawn live like the sky, with the same light and weather: orange at dawn and dusk, dark at night, grey under cloud, hazy in fog, with rain or snow, and higher waves in more wind. It downloads nothing, runs only while on screen (about 30 pictures a second) and draws fewer pixels by itself on slow devices. With reduced motion it is a still picture; without WebGL2, plain sea and sand colours. The visa banner and home page widgets float over the water. Other pages have the same slim footer on navy. The colours are at the top of `coast.ts`; the sand is light with dark text in the light theme and dark with light text in the dark theme, so the footer stays readable.
+- **The sea:** the horizon lies behind the clear glass of the search box (`BEHIND` in `coast.ts`), so the water comes right up to it and under it. Breakers roll in, green where light shines through them, and foam washes over the sand that the slim footer stands on (`Coast.astro`, `scripts/coast.ts`, `scripts/coast-shader.ts`). It is drawn live like the sky, with the same light and weather: orange at dawn and dusk, dark at night, grey under cloud, hazy in fog, with rain or snow, and higher waves in more wind. The water's surface is 40 real waves of different lengths, each moving at its natural speed, worked out once per picture into a small tile (`RIPPLES` in `coast-shader.ts`) that the picture then uses at several sizes. It downloads nothing and runs only while on screen. It starts at a moderate sharpness, times the graphics chip, and goes up to every pixel of the screen (4K at most) where there is time for it, or down on slow devices; the slowest get a still picture. With reduced motion it is a still picture; without WebGL2, plain sea and sand colours. The visa banner and home page widgets float over the water. Other pages have the same slim footer on navy. The colours are at the top of `coast.ts`; the sand is light with dark text in the light theme and dark with light text in the dark theme, so the footer stays readable.
 - **If the weather is not known** (service down, or no answer yet), the sky shows a few clouds.
 - **On your own server** the place is the main city of the visitor's time zone, so a visitor in Manchester sees London's sky and weather.
 
-- **How it is drawn:** live, in the browser, with WebGL2 (`apps/web/src/scripts/space-scene.ts` and `space-shader.ts`). Nothing is a video or a frame sequence, so the picture is sharp on every screen, from a phone to a 4K monitor, and fits any shape: wide screens see the Earth to the right of the text, tall screens see it below. It has day and night sides, clouds and their shadows, city lights, ocean glints, a glowing atmosphere, the Sun with its glare and stars; close to the ground, a blue sky by day, or by night a sunset turning to a starry sky with the city's glow on the horizon, and a layer of clouds (`CLOUD_ALT` in `space-shader.ts`): a deck seen from above, mist while passing through it, and clouds seen from below, grey-bottomed with bright edges by day and lit warmly by the city at night.
+- **How it is drawn:** live, in the browser, with WebGL2 (`apps/web/src/scripts/space-scene.ts` and `space-shader.ts`). Nothing is a video or a frame sequence, so the picture is sharp on every screen, from a phone to a 4K monitor, and fits any shape: wide screens see the Earth to the right of the text, tall screens see it below. It has day and night sides, clouds and their shadows, city lights, ocean glints, a glowing atmosphere, the Sun with its glare and stars; close to the ground, a blue sky by day, or by night a sunset turning to a starry sky with the city's glow on the horizon, and a layer of clouds (`CLOUD_ALT` in `space-shader.ts`): a deck seen from above, mist while passing through it, and from below real volumes with sunlit tops and shaded, flat undersides, orange at sunset and lit warmly by the city at night. Those are drawn separately (`PUFFS` in `space-shader.ts`) at a smaller size, about ten times a second while only the wind moves them, because clouds are soft and slow (`PUFF_PIXELS` and `PUFF_FRAME` in `space-scene.ts`).
 - **Maps** (`apps/web/public/space/v1/`): Earth day map at 2K, 4K and 8K, night lights and clouds at 2K and 4K. A light 2K set (about 0.7 MB) loads first, after the page has finished loading. Sharper maps follow only when the screen can show the difference and the device has the memory: 8K only on screens large enough and devices reporting at least 8 GB, nothing beyond 2K on 2G/3G connections. Made from the sources by `python3 tools/make-space-assets.py <source folder>` (needs Pillow).
 - **Credits:** Earth day, night and cloud maps from [Solar System Scope](https://www.solarsystemscope.com/textures/) (CC BY 4.0, based on NASA imagery). CC BY needs the credit shown, so it is in the site footer.
 - **Speed:** the first paint is a still image of the opening (`still-wide-*.webp` and `still-tall-*.webp`, 34–88 KB), the page's largest element. The scene starts after the load event and replaces the still image when its first frame is drawn. It draws only while something moves and the section is on screen, caps pixel density at 2 and the canvas at 3840 × 2160 pixels, and draws fewer pixels by itself if a device cannot keep up. `/space/v1/*` is cached for a year, so a new version of the maps or stills goes in a new folder (`v2`).
@@ -234,14 +235,14 @@ Optional extra lock on the admin panel: Cloudflare Zero Trust → Access → add
 
 Open `https://gracelinktravel.com/admin/`, enter `SETUP_TOKEN` and create the super admin. Then:
 
-1. **API connectors → Aviasales (Travelpayouts)**: enter your Partner ID (marker), save the API token, run **Test request**, then switch it on.
+1. **Partner APIs → Travelpayouts → Connect**: enter your Partner ID (marker) and API token, press **Save and test**, then switch it on. Other partners are on the same page. See [Partner APIs](#partner-apis).
 2. **Settings**: check currencies and replace the placeholder exchange rates (only SAR/USD is a real peg).
 3. **Content**: review contacts, popular routes (shown as related routes on route pages) and destinations (their own pages), add Travelpayouts widget script URLs if you want widgets, then **Rebuild site**. The home page no longer lists deals, popular routes or destinations; deals saved in the admin are kept but not shown.
 4. **Users & audit**: add managers (manage connectors, content, settings, bookings) and viewers (read-only).
 5. **Direct selling** (to sell tickets yourself): Duffel, Stripe, company and VAT details, pricing, then switch on online booking. See [Direct selling](#direct-selling-own-ota).
 6. **GraceLink fares** (optional): flights your own team issues, booked over WhatsApp. See [GraceLink fares](#gracelink-fares-flights-issued-by-your-team-booked-over-whatsapp).
 7. **Visa services** (optional): KSA exit/re-entry and related requests, sent to your team on WhatsApp, and instant visa checks through Muqeem's Tamreer API. See [Visa services](#visa-services-ksa-visa-requests-on-whatsapp-and-instant-visa-checks).
-8. **Hotel APIs** (optional): connect hotel partners: LiteAPI in one click, or any other hotel API with the wizard. See [Hotel APIs](#hotel-apis).
+8. **Hotel APIs** (optional): connect hotel partners: LiteAPI from **Partner APIs**, or any other hotel API with the wizard. See [Hotel APIs](#hotel-apis).
 
 Updating an existing deployment: run `npm run db:migrate:remote` in `apps/api` before `npm run deploy`, so new migrations (`0002_own_booking.sql` to `0005_direct_sell.sql`) are applied.
 
@@ -431,16 +432,41 @@ What to know:
 
 </div>
 
+## Partner APIs
+
+**Admin → Partner APIs** lists the referral partners in one place, filtered by flights, hotels, car hire, tours, transfers, insurance and eSIM. What you connect there is an ordinary connector: it also appears in **All connectors**, with versions, logs and the full settings.
+
+**Ready to connect:** press **Connect**, enter the fields, **Save and test**, then switch it on.
+
+| Partner | For | You need | Good to know |
+| --- | --- | --- | --- |
+| Travelpayouts | Flights (Aviasales) | Partner ID (marker) and API token from a free account | Recently seen prices. Live flight search needs their approval (at least 50,000 monthly users) |
+| LiteAPI | Hotels | API key and your LiteAPI white-label domain | See [LiteAPI hotels](#liteapi-hotels) |
+| Viator | Tours | API key: partner account → Tools → Affiliate API (Basic Access, no approval) | English titles only. Prices in 35 currencies, not SAR: those visitors see converted GBP prices |
+| GetYourGuide | Tours | API access token from GetYourGuide | English and Arabic. No photos until they confirm the picture format |
+
+**Links that must not be changed:** Viator pays commission only on its links left exactly as given, so GraceLink adds no sub-ID to them. Clicks are still logged here, but bookings appear only in your Viator account (campaign `gracelink`). GetYourGuide is set the same way until it confirms that a sub-ID may be added. For another partner with this rule, turn on **This partner's links must not be changed** in the connector's **Deep link** step.
+
+**GetYourGuide photos:** its picture addresses contain `[format_id]`. Once GetYourGuide tells you the number to use, open **Settings → Test & map** and map `image` to `pictures[0].ssl_url` with the transform `replace:[format_id]=NUMBER`.
+
+**Ask for access first:** Skyscanner, Booking.com, Agoda and Kiwi.com choose who may use their API. Their cards link to where you apply. Skyscanner and Booking.com also need a built-in connection, because their answers cannot be mapped without code.
+
+**Through Travelpayouts:** Airalo and other car, transfer, insurance, tour and eSIM brands work with links and widgets (**Content → Widgets**).
+
+**Any other API:** pick a category to open the wizard, or import a connector file.
+
+To add a ready-made partner in code: put its connector file in `examples/connectors` (a test checks every file there) and add an entry to `apps/web/src/admin/partner-list.ts`.
+
 ## Hotel APIs
 
 The search box always has these buttons: **Flights**, **Hotels**, **Rent a car**, **Tour packages** and **Visa services** (a link to the visa services page). Insurance, eSIM, transfers and "More" appear once one of their connectors is switched on. The list of always-on categories is `ALWAYS` in `apps/web/src/components/SearchForm.astro`.
 
-- **Rent a car** asks for the pick-up city and the pick-up and drop-off dates; **Tour packages** asks for the destination, start and end dates and the number of travellers. Connect car and tour partners in **API connectors** (category `cars` or `tours`), the same way as any connector.
+- **Rent a car** asks for the pick-up city and the pick-up and drop-off dates; **Tour packages** asks for the destination, start and end dates and the number of travellers. Connect car and tour partners in **All connectors** (category `cars` or `tours`), the same way as any connector.
 - **No partner switched on yet** for a category: the results page offers **Send my request on WhatsApp** instead (see below), so all these buttons are useful from day one.
 
 Hotel partners are connected in **Admin → Hotel APIs**:
 
-- **LiteAPI (ready-made):** **Add LiteAPI** adds the LiteAPI connector, switched off, and opens its keys step. Then follow [LiteAPI hotels](#liteapi-hotels) from step 3.
+- **LiteAPI (ready-made):** opens its card in [Partner APIs](#partner-apis). See [LiteAPI hotels](#liteapi-hotels).
 - **Sample hotel API (learn by example):** adds `examples/connectors/example-hotels-rest.json`, a fully filled-in hotel connector whose addresses are not a real partner. Replace them with your partner's values.
 - **Any other hotel API (wizard):** **Open the wizard** (or **+ Connect a hotel API**) starts the connector wizard on a hotel template: category hotels, the usual search parameters (`{location}`, `{check_in}`, `{check_out}`, `{adults}`, `{rooms}`, `{currency}`, `{locale}`) and every hotel field ready to map (hotel name, total price, currency, price per night, stars, rating, reviews, address, city, photo, booking link). All the placeholder addresses and paths are examples: replace them using the partner's documentation, run **Test request** and click values to map them. REST, GraphQL and SOAP/XML, and every login method, work as for any connector ([Adding a new API](#adding-a-new-api-from-the-admin-panel-no-code-no-redeploy)).
 - **Import a connector file:** a hotel connector exported from another GraceLink panel or prepared for you. Keys are never in these files.
@@ -454,18 +480,17 @@ The page lists your hotel APIs with health, calls, errors and an on/off switch, 
 LiteAPI (by Nuitee) sells hotel rooms through a hosted white-label booking site and pays you a margin on each booking. The connector is ready to import: `examples/connectors/liteapi-hotels.json`.
 
 1. In LiteAPI's dashboard, copy your **sandbox API key** (it starts with `sand_` or `sandbox_`), set up your **white-label site** (it needs a sandbox payment key), and set your **default margin** in the commission section.
-2. **Admin → Hotel APIs → Add LiteAPI** (or **API connectors → Import JSON** with the file). It is added switched off.
-3. **Auth & secrets**: type the key into `api_key` and save it.
-4. **Deep link**: replace `whitelabel.example.com` with your white-label domain in the template and in **Allowed hosts**.
-5. **Test & map**: run **Test request** with a hotel search (destination `RUH`, for example). You should see hotel names, prices, stars and photos. Then **Save new version** and switch the connector on.
-6. For live bookings: add a card in LiteAPI, switch to the production key (`prod_…`), save it as `api_key` again, set the environment to live, and fund your LiteAPI wallet.
+2. **Admin → Partner APIs → LiteAPI → Connect**: enter the key and your white-label domain (for example `hotels.yourdomain.com`), then **Save and test**. A key starting with `sand_` or `sandbox_` sets the connection to sandbox by itself.
+3. **Settings → Test & map**: run **Test request** with a hotel search. You should see hotel names, prices, stars and photos.
+4. Switch LiteAPI on.
+5. For live bookings: add a card in LiteAPI, then **Change key** with the production key (`prod_…`), which also sets the connection to live, and fund your LiteAPI wallet.
 
 How it works:
 
 - Search calls `POST https://api.liteapi.travel/v3.0/hotels/rates` with the key in `X-API-Key`. The body sends:
   - the destination as `iataCode`
   - the dates and the currency
-  - `guestNationality` (the visitor's country, default SA)
+  - `guestNationality` (the visitor's country, default GB)
   - `includeHotelData: true`
   - the guests per room (`{occupancies|raw}`, for example `[{"adults":2},{"adults":1}]`)
 - LiteAPI returns prices in `data[]` and hotel details in `hotels[]`. The mapping takes the cheapest room of each hotel (`roomTypes[*].offerRetailRate..amount` with the `min` transform). It reads the name, stars, rating, address and photo from `hotels[]` by ID, for example `$$.hotels[?(@.id == {{hotelId}})].name`.

@@ -84,9 +84,10 @@ export class GenericConnector implements ProviderAdapter {
       const v = render(t, vars, ctx.secrets);
       if (v !== '') url.searchParams.set(k, v);
     }
+    // lower-case names, so that a connector's own "Accept" or "Content-Type" replaces the default instead of being sent beside it
     const headers: Record<string, string> = {};
-    for (const [k, t] of Object.entries(this.def.headers)) headers[k] = render(t, vars, ctx.secrets);
-    for (const [k, t] of Object.entries(ep.headers)) headers[k] = render(t, vars, ctx.secrets);
+    for (const [k, t] of Object.entries(this.def.headers)) headers[k.toLowerCase()] = render(t, vars, ctx.secrets);
+    for (const [k, t] of Object.entries(ep.headers)) headers[k.toLowerCase()] = render(t, vars, ctx.secrets);
     let body: string | undefined;
     switch (ep.bodyType) {
       case 'json':
@@ -291,11 +292,11 @@ export function sampleQuery(category: SearchQuery['category']): SearchQuery {
     category,
     tripType: 'round',
     origin: 'RUH',
-    destination: category === 'flights' ? 'LON' : 'LON',
+    destination: 'LON',
     location: 'London',
     departDate: iso(d),
     returnDate: iso(r),
     adults: 1, children: 0, infants: 0, rooms: 1,
-    currency: 'SAR', locale: 'en', country: 'SA',
+    currency: 'GBP', locale: 'en', country: 'GB',
   };
 }
